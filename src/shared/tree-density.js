@@ -6,9 +6,9 @@ const rank = tree => {
   return (h ^ h >>> 16) >>> 0;
 };
 
-/** Retain half the population, preserving trees supporting visible monkeys. */
-export function halveTrees(trees, protectedTrees = new Set()) {
-  const limit = Math.ceil(trees.length / 2);
+/** Retain part of the population (half by default), preserving trees supporting visible monkeys. */
+export function halveTrees(trees, protectedTrees = new Set(), keep = .5) {
+  const limit = Math.ceil(trees.length * keep);
   const ranked = trees.map((tree, index) => ({ tree, index, rank: rank(tree), protected: protectedTrees.has(tree) }));
   ranked.sort((a, b) => Number(b.protected) - Number(a.protected) || a.rank - b.rank || a.index - b.index);
   const selected = new Set(ranked.slice(0, limit).map(p => p.tree));

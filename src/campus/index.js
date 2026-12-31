@@ -5,18 +5,21 @@ import { prepareCampus, buildCampus, campusQA } from './campus.js';
 import { correctCampusTerrain, gradeCampusTerrain } from './grading.js';
 import { gradeLandmarks } from './landmarks.js';
 import { gradeLeisure } from './leisure.js';
+import { buildStreetPoles } from './postes.js';
 
 // API pública do CAMPUS — núcleo Cidade de Deus (matriz do Bradesco).
 // Entra no mapa como plugin (ver ganchos em src/map/index.js). Outros módulos importam SÓ daqui.
 
 export { campusQA } from './campus.js';
+export { loadCampusModels } from './models.js';
 
 /** baixa os detalhes do campus (opcional: o mapa funciona sem) */
 export async function loadCampusData(base, { beforeParse } = {}) {
   return loadJSON(`${base}data/campus-cidade-de-deus.geojson`, { beforeParse, optional: true });
 }
 
-export function createCampusPlugin(game, campusGeo, preparationOptions) {
+/** `models`: promessa (ou Map) das malhas dos prédios, ver models.js */
+export function createCampusPlugin(game, campusGeo, preparationOptions, models = null) {
   const plugin = {
     name: 'campus',
     /** resultado de prepareCampus (planta, muros, vagas, árvores...) — null sem dados */
@@ -57,7 +60,7 @@ export function createCampusPlugin(game, campusGeo, preparationOptions) {
       if (!plugin.data) return;
       await game.status('Construindo o núcleo Cidade de Deus (portarias, muros, prédios)...', 55);
       const { scene, renderer } = game.engine;
-      plugin.built = buildCampus(plugin.data, { scene, renderer, terrain: map.terrain, world: map.world, roads: map.roads, rendered: (road) => !map.renderWorld || map.renderWorld.roads.includes(road), masks: map.masks, quality: game.quality.name });
+      plugin.built = buildCampus(plugin.data, { scene, renderer, terrain: map.terrain, world: map.world, roads: map.roads, rendered: (road) => !map.renderWorld || map.renderWorld.roads.includes(road), masks: map.masks, models: await models, quality: game.quality.name });
     },
 
     async decorate(map) {
@@ -69,6 +72,8 @@ export function createCampusPlugin(game, campusGeo, preparationOptions) {
       }).root;
       grass.userData.noPaintball = true;
       game.engine.scene.add(grass);
+      // postes e fiação das ruas que encostam no muro
+      if (!map.surroundingsEnabled && map.renderWorld) game.engine.scene.add(buildStreetPoles(map.renderWorld, map.terrain, { addSolid: (rings, top) => map.proc.addSolid(rings, top) }).root);
     },
 
     finalize(map) {
@@ -99,7 +104,7 @@ export function createCampusPlugin(game, campusGeo, preparationOptions) {
       for (const sp of B.spawnPoints) game.places.push({ ...sp, fixed: true });
       map.labels.root.add(...B.sprites);
       map.footprints.push(...B.builder.footprints);
-      game.engine.addSystem((dt, t) => { if (game.player) B.update(dt, game.player.feet, t); }, 'world');
+      game.engine.addSystem((dt, t) => { if (game.player) B.update(dt, game.player.feet, t, game.engine.camera.position); }, 'world');
     },
 
     /** números para a tela inicial */

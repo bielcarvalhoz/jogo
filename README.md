@@ -92,7 +92,8 @@ A música original dos menus e os efeitos de navegação/paintball usam Web Audi
    usando o Google Earth/Maps (imagens de 05/2024) **só como referência visual**: posição, tamanho,
    orientação, altura aproximada e cores dos prédios, e os pinos públicos dos lugares (Prédio Prata,
    Rubi, Azul, Verde, Cinza, Prime, portarias...). Nenhuma imagem do Google é usada no jogo — tudo é
-   geometria e textura próprias. Erro típico de posição: 5–15 m. Nomes de prédios sem identificação
+   geometria e textura próprias. As malhas dos prédios saem de `scripts/blender/` (veja
+   [docs/campus-reference.md](docs/campus-reference.md)). Erro típico de posição: 5–15 m. Nomes de prédios sem identificação
    pública ficaram sem nome. Correção sobre o OSM: o "lago" ao lado da pista hoje é gramado.
 8. `src/core/style.js` converte os materiais para sombreamento cartoon (toon) e faz o modo pixel.
 

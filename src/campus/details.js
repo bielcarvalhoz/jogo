@@ -89,6 +89,14 @@ export function gateSignTexture(renderer, name) {
   });
 }
 
+/** Marquises conferidas em fotos do chão (fev a mar/2024 e nov/2026); as outras entradas usam a marquise comum. */
+const ENTRY_STYLE = {
+  b12: { color: '#7d5548', w: 8.6, d: 2.7, t: .8, y: 3.05, lamps: true },                    // Marrom
+  b16: { color: '#8e897f', w: 20.6, d: 3.1, t: 1, y: 3.1, lip: '#a5a299', lamps: true, clear: 11 },     // Marfim
+  b25: { color: '#ffffff', w: 16.4, d: 1.8, t: .42, y: 3.05, u: 5.6 },                           // UniBrad
+  b1: { color: '#3c424a', w: 9.5, d: 3.2, t: .16, y: 3.7, rods: true },                      // Cinza
+};
+
 /** Street-level entrances, signage and architectural details from the reference photos. */
 export function buildCampusDetails(C, specs, { renderer, terrain, world, quality = 'high' }) {
   const root = new THREE.Group(); root.name = 'detalhes-referencias-campus';
@@ -190,12 +198,27 @@ export function buildCampusDetails(C, specs, { renderer, terrain, world, quality
     const [dx, dz] = at(0, .13);
     box('#32474b', dx, entryY + 1.45, dz, 2.7, 2.9, .16, yaw);
     for (const u of [-1.4, 0, 1.4]) { const [x, z] = at(u, .25); box('#899398', x, entryY + 1.45, z, .065, 2.9, .10, yaw); }
-    if (b.planId !== 'b3') box('#555e64', lx, entryY + 3.16, lz, width + .75, .18, landing + 1.3, yaw);
+    if (b.planId === 'b10') {   // portal vermelho da entrada do Verde (foto de dez/2019)
+      for (const u of [-1.65, 1.65]) { const [x, z] = at(u, .3); box('#c8102e', x, entryY + 1.55, z, .42, 3.1, .6, yaw); }
+      const [x, z] = at(0, .3); box('#c8102e', x, entryY + 3.1, z, 3.72, .5, .6, yaw);
+    }
+    const style = ENTRY_STYLE[b.planId];
+    if (style) {
+      // marquise da foto: largura, espessura e cor próprias; `u` desloca para o lado leste da fachada
+      const w = Math.min(style.w, e.L), cu = (style.u || 0) * Math.sign(e.dx), [x, z] = at(cu, style.d / 2), y = entryY + style.y;
+      box(style.color, x, y + style.t / 2, z, w, style.t, style.d, yaw);
+      if (style.lip) { const [q, r] = at(cu, style.d / 2 + .06); box(style.lip, q, y + style.t + .05, r, w + .12, .1, style.d + .12, yaw); }
+      if (style.lamps) for (const s of [-.32, 0, .32]) { const [q, r] = at(cu + s * w, style.d * .6); box('#f2efe2', q, y - .05, r, .3, .1, .3, yaw); }
+      if (style.rods) {
+        for (const s of [-1, 1]) rail([...at(cu + s * w * .42, .05).toSpliced(1, 0, y + 1.7)], [...at(cu + s * w * .42, style.d - .2).toSpliced(1, 0, y + style.t)], .03, '#2e343a');
+        for (let s = -w / 2 + .3; s < w / 2; s += .45) { const [q, r] = at(cu + s, style.d / 2); box('#59616a', q, y + style.t + .04, r, .12, .08, style.d, yaw); }
+      }
+    } else if (b.planId !== 'b3' && b.planId !== 'b21') box('#555e64', lx, entryY + 3.16, lz, width + .75, .18, landing + 1.3, yaw);
     if (b.planId === 'b17') for (const s of [-1, 1]) {
       const [x, z] = at(s * (width / 2 + .15), landing + .7);
       box('#b78178', x, entryY + 1.5, z, .25, 3, .25, yaw);
     }
-    if (quality === 'high') for (let u = -width / 2; u < width / 2; u += .28) {
+    if (quality === 'high' && !style && b.planId !== 'b21') for (let u = -width / 2; u < width / 2; u += .28) {
       const [x, z] = at(u, landing / 2); box('#a9b0b2', x, entryY + 3.27, z, .07, .05, landing + 1.3, yaw);
     }
     for (const side of [-1, 1]) {
@@ -233,6 +256,7 @@ export function buildCampusDetails(C, specs, { renderer, terrain, world, quality
     const accessDepth = Math.max(landing + run, pairedCanopy ? 4.4 : landing + 1.3);
     const clearance = 2.5, half = Math.max(width,canopyWidth)/2 + clearance;
     exclusions.push({rings:[[at(-half,-.15),at(half,-.15),at(half,accessDepth+clearance),at(-half,accessDepth+clearance)]]});
+    if (style?.clear) exclusions.push({rings:[[at(-e.L/2,0),at(e.L/2,0),at(e.L/2,style.clear),at(-e.L/2,style.clear)]]});
     streetSign(b,p,e,b.planId==='b3'||b.planId==='b5'?10.5:width,b.planId==='b3'||b.planId==='b5'?5.5:4.8);
     const [px, pz] = at(0, Math.min(e.clearance - .5, landing + run + 2));
     entrances.push({ name: b.name, x: px, z: pz, yaw: Math.atan2(-e.x + px, -e.z + pz), frontage: e, stairs: stairPlan });
@@ -243,46 +267,35 @@ export function buildCampusDetails(C, specs, { renderer, terrain, world, quality
     }
 
     if (b.planId === 'b3' || b.planId === 'b5' && pair) {
-      const canopyWidth = 10.5, canopyDepth = 4.4, h = entryY + 3.15;
-      const ends = [-canopyWidth / 2, canopyWidth / 2];
-      for (const u of ends) {
-        const a = at(u, .35), c = at(u, canopyDepth), peak = at(u, canopyDepth / 2);
-        rail([a[0], h, a[1]], [peak[0], h + .95, peak[1]], .045, '#e2e4df');
-        rail([peak[0], h + .95, peak[1]], [c[0], h, c[1]], .045, '#e2e4df');
-        rail([c[0], H(...c), c[1]], [c[0], h, c[1]], .09, '#e2e4df');
+      // treliça branca de tubos com vidro inclinado para a rua em três fileiras de placas (fotos de 2018 e 2025)
+      const canopyWidth = b.planId === 'b3' ? 16 : 10.5, canopyDepth = 4.4, h = entryY + 2.75, back = 1.15, top = h + 1.3, tube = '#e8e9e5', bays = b.planId === 'b3' ? 7 : 5;
+      const P = (u, v, y) => { const [x, z] = at(u, v); return [x, y, z]; };
+      for (let k = 0; k <= bays; k++) {
+        const u = -canopyWidth / 2 + canopyWidth * k / bays;
+        rail(P(u, .35, h), P(u, canopyDepth, h), .045, tube); rail(P(u, back, top), P(u, canopyDepth, h + .18), .05, tube);
+        rail(P(u, .35, h), P(u, back, top), .045, tube); rail(P(u, back, h), P(u, back, top), .035, tube);
+        rail(P(u, back, h), P(u, 2.5, h + .85), .03, tube); rail(P(u, 2.5, h), P(u, 2.5, h + .85), .03, tube); rail(P(u, 2.5, h), P(u, 3.6, h + .46), .03, tube);
+        if (k % 2 === 0 || k === bays) { const c = at(u, canopyDepth - .15); rail([c[0], H(...c), c[1]], [c[0], h, c[1]], .09, tube); }
       }
-      const a = at(ends[0], canopyDepth / 2), c = at(ends[1], canopyDepth / 2);
-      rail([a[0], h + .95, a[1]], [c[0], h + .95, c[1]], .045, '#e2e4df');
-      const contour = [];
-      for (const v of [.35, canopyDepth]) {
-        const a0 = at(ends[0], v), a1 = at(ends[1], v), r0 = at(ends[0], canopyDepth / 2), r1 = at(ends[1], canopyDepth / 2);
-        contour.push(a0[0], h, a0[1], a1[0], h, a1[1], r1[0], h + .95, r1[1], a0[0], h, a0[1], r1[0], h + .95, r1[1], r0[0], h + .95, r0[1]);
-      }
+      for (const [v, y] of [[.35, h], [back, top], [canopyDepth, h + .18], [canopyDepth, h]]) rail(P(-canopyWidth / 2, v, y), P(canopyWidth / 2, v, y), .05, tube);
+      const contour = [], a0 = P(-canopyWidth / 2 - .3, back - .1, top + .07), a1 = P(canopyWidth / 2 + .3, back - .1, top + .07), c0 = P(-canopyWidth / 2 - .3, canopyDepth + .35, h + .17), c1 = P(canopyWidth / 2 + .3, canopyDepth + .35, h + .17);
+      contour.push(...a0, ...c0, ...c1, ...a0, ...c1, ...a1);
+      for (const t of [0, 1 / 3, 2 / 3, 1]) rail(a0.map((p, i) => p + (c0[i] - p) * t), a1.map((p, i) => p + (c1[i] - p) * t), .022, '#9fb0b6');
+      for (let k = 0; k <= 8; k++) rail(a0.map((p, i) => p + (a1[i] - p) * k / 8), c0.map((p, i) => p + (c1[i] - p) * k / 8), .018, '#9fb0b6');
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(contour, 3)); geo.computeVertexNormals();
-      const glazing = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#bfd1d5', side: THREE.DoubleSide, transparent: true, opacity: .35, roughness: .2, depthWrite: false }));
+      const glazing = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#d3e2e7', side: THREE.DoubleSide, transparent: true, opacity: .78, roughness: .2, depthWrite: false }));
       glazing.userData.keepStandard = true; glazing.name = `marquise-triangular-${b.planId==='b3'?'vermelho':'rubi'}`; root.add(glazing);
       const map = texture(renderer, 2048, 100, (g, w, hh) => {
         g.fillStyle = '#444b52'; g.fillRect(0, 0, w, hh);
-        g.fillStyle = '#f0f0ed'; g.font = '500 55px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText('SÓ O TRABALHO PODE PRODUZIR RIQUEZA', w / 2, hh / 2, w - 80);
+        g.fillStyle = '#f0f0ed'; g.font = '500 52px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '12px';
+        g.fillText('SÓ O TRABALHO PODE PRODUZIR RIQUEZA', w / 2, hh / 2);
       });
+      const front = b.modelo === 'b3' ? .62 : .24;   // à frente dos pilares da fachada
       const text = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(e.L - 1, 38), .92), new THREE.MeshBasicMaterial({ map }));
-      text.name = `frase-fachada-${b.planId==='b3'?'vermelho':'rubi'}`; text.position.set(e.x + e.nx * .20, info.gMin + 5.2, e.z + e.nz * .20); text.rotation.y = Math.atan2(e.nx, e.nz); root.add(text);
+      text.name = `frase-fachada-${b.planId==='b3'?'vermelho':'rubi'}`; text.position.set(e.x + e.nx * front, info.gMin + (b.modelo === 'b3' ? 5.8 : 5.2), e.z + e.nz * front); text.rotation.y = Math.atan2(e.nx, e.nz); root.add(text);
     }
-    if (b.planId === 'b0') {
-      const map = texture(renderer, 768, 192, (g, w, h) => {
-        g.fillStyle = '#e5e8e8'; g.fillRect(0, 0, w, h);
-        g.fillStyle = '#bb1935'; g.fillRect(22, 20, 130, 150);
-        g.fillStyle = '#ffffff'; g.font = 'bold 82px Arial'; g.fillText('B', 55, 123);
-        g.fillStyle = '#30383c'; g.font = '600 47px Arial';
-        g.fillText('TECNOLOGIA', 178, 78); g.fillText('DA INFORMAÇÃO', 178, 141);
-      });
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 1.7), new THREE.MeshBasicMaterial({ map }));
-      m.name = 'identificacao-cti'; m.position.set(e.x + e.nx * .20, info.gMin + 5.7, e.z + e.nz * .20); m.rotation.y = Math.atan2(e.nx, e.nz); root.add(m);
-    }
-
     // Pronounced storey ledges and narrow vertical fins on the Blue tower.
-    if (['b1', 'b21', 'b3', 'b5', 'b17'].includes(b.planId)) {
+    if (!b.modelo && ['b1', 'b21', 'b3', 'b5', 'b17'].includes(b.planId)) {
       const volume = b.planId === 'b17' && b.volumes?.[0];
       const top = info.gMin + (volume ? volume.height : b.height);
       const levels = volume ? Math.round(volume.height / 3.3) : b.levels;
@@ -300,7 +313,7 @@ export function buildCampusDetails(C, specs, { renderer, terrain, world, quality
         root.userData.blueTower = { height: top, levels }; // texture brises continue on the inset volume
       }
     }
-    if (b.style === 'pavilion') {
+    if (b.style === 'pavilion' && !b.modelo) {
       for (const edge of exteriorEdges(b.rings[0])) {
         for (let u = 1; u < edge.L; u += 4.5) box('#40484b', edge.ax + edge.dx * u + edge.nx * .12, (info.gMin + info.top) / 2, edge.az + edge.dz * u + edge.nz * .12, .14, info.top - info.gMin, .20, Math.atan2(-edge.dz, edge.dx));
         box('#665b4e', (edge.ax + edge.bx) / 2, info.top - .2, (edge.az + edge.bz) / 2, edge.L, .20, .42, Math.atan2(-edge.dz, edge.dx));

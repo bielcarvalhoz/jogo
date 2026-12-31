@@ -7,13 +7,15 @@ import { makeTreeMeshes, makePalmMeshes } from '../map/index.js';
 import { mulberry32 } from '../shared/rng.js';
 import { campusFacade, gateSignTexture, bradescoBannerTexture, buildCampusDetails } from './details.js';
 import { facadeProfile, referenceEntrance, rectifyReferenceFootprint, removeDuplicateCampusBarriers } from './reference.js';
-import { createSidewalkTrees } from '../map/index.js';
-import { campusWallGeometry } from './wall.js';
+import { createSidewalkTrees, mergePlainMeshes } from '../map/index.js';
+import { campusWallGeometry, wallHedgeGeometry, roughcastTexture } from './wall.js';
 import { buildCampusFoundations } from './access.js';
 import { buildCampusAmenities } from './amenities.js';
 import { prepareLandmarks, buildLandmarks } from './landmarks.js';
 import { prepareLeisure, buildLeisure } from './leisure.js';
 import { createRegionTest } from '../shared/regions.js';
+import { createModelSet, modelVolumes } from './models.js';
+import { growCanopy } from './canopy.js';
 import { halveTrees } from '../shared/tree-density.js';
 
 // Núcleo Cidade de Deus (matriz do Bradesco), em estilo cartoon/pixel.
@@ -168,6 +170,8 @@ export function prepareCampus(geo, world, proj, { createCanvas = () => document.
       else if (p.kind === 'canopy') C.canopies.push({ ...p, rings });
       else if (p.kind === 'lake') world.areas.push({ id: 'cdd/lago', tags: { name: 'Lago' }, kind: 'water', rings, color: '#47712f', waterColor: 0x4f7a35, lake: true });
       else if (p.kind === 'lawn') world.areas.push({ id: 'cdd/gramado', tags: {}, kind: 'lawn', rings });
+      else if (p.kind === 'paving') world.areas.push({ id: 'cdd/piso', tags: {}, kind: 'deck', rings, color: p.color, plain: true });
+      else if (p.kind === 'pool') world.areas.push({ id: 'cdd/piscina-redonda', tags: {}, kind: 'pool', rings });
       else if (p.kind === 'court') world.areas.push({ id: 'cdd/quadra', tags: {}, kind: 'court', rings });
       else if (p.kind === 'parking') C.parkings.push({ ...p, rings });
       else if (p.kind === 'monkeyPark') C.monkeyPark = rings;
@@ -204,7 +208,7 @@ export function prepareCampus(geo, world, proj, { createCanvas = () => document.
     const hull = convexHull(pools.flatMap((p) => p.rings[0]));
     world.areas.push({ id: 'cdd/deck', tags: {}, kind: 'deck', rings: [bufferConvex(hull, 5)] });
   }
-  for (const p of C.parkings) world.areas.push({ id: 'cdd/estacionamento', tags: {}, kind: 'parking', rings: p.rings, color: p.slab ? '#77797b' : undefined });
+  for (const p of C.parkings) world.areas.push({ id: 'cdd/estacionamento', tags: {}, kind: 'parking', rings: p.rings, color: p.slab ? (p.semVagas ? '#b5ad9c' : '#a39f94') : undefined, plain: !!p.slab });
 
   // -- vias: internas (do campus) x públicas
   for (const r of world.roads) {
@@ -215,6 +219,7 @@ export function prepareCampus(geo, world, proj, { createCanvas = () => document.
   const carRoads = world.roads.filter((r) => r.kind !== 'foot');
   const RI = roadIndex(carRoads);
   C.RI = RI;
+  openLots(C, world, carRoads);
 
   // -- obstáculos (plantas no chão) para checagens
   const solids = [];
@@ -265,13 +270,17 @@ export function prepareCampus(geo, world, proj, { createCanvas = () => document.
   });
   C.trees.push(...streetTrees);
   C.streetTreeCount = streetTrees.length;
+  world.treeShade = C.trees.map((t) => [t.x, t.z]);   // sombra da mata pintada no chão
   const treeGrid = new SpatialGrid(10);
   for (const t of C.trees) treeGrid.insertBox(t, t.x, t.z, t.x, t.z);
 
   // -- estacionamentos: vagas + carros
   const stallSegs = [];
   computeParking(C, carRoads, RI, insideSolid, nearWall, treeGrid, stallSegs, rnd);
-  world.paintExtras = [{ color: 'rgba(240,240,232,0.9)', width: 0.14, segments: stallSegs }];
+  world.paintExtras = [
+    { color: 'rgba(240,240,232,0.9)', width: 0.14, segments: stallSegs.filter((q) => q.cor !== 'laranja') },
+    { color: 'rgba(226,158,62,0.95)', width: 0.14, segments: stallSegs.filter((q) => q.cor === 'laranja') },
+  ];
   if (C.lot?.cars) C.cars.push(...C.lot.cars);   // pátio levantado: carros nas vagas medidas (estacionamento.js)
 
   // -- palmeiras ao longo do estacionamento sul (vistas nas imagens 3D)
@@ -362,6 +371,27 @@ export function prepareCampus(geo, world, proj, { createCanvas = () => document.
     C.platformAprons=[{buildingId:'b17',rings:[[at(-11,.05),at(11,.05),at(11,12.4),at(-11,12.4)]],sample:at(0,12.4),band:5}];
   }
   return C;
+}
+
+/**
+ * Lotes `aberto`: um pátio de asfalto só. Via interna que corre inteira por dentro deles vira corredor
+ * (sem malha própria), e as que só encostam perdem a calçada e a guia ali dentro.
+ */
+function openLots(C, world, carRoads) {
+  const lots = C.parkings.filter((p) => p.aberto).map((p) => p.rings);
+  if (!lots.length) return;
+  const inside = (x, z) => lots.some((rings) => pointInPolygon(x, z, rings) || rings[0].some((a, i, r) => { const b = r[(i + 1) % r.length]; return distToSegment(x, z, a[0], a[1], b[0], b[1]).d < 1.2; }));
+  for (const r of carRoads) {
+    if (!r.internal || r.bridge) continue;
+    let total = 0, covered = 0;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 2));
+      for (let k = 0; k < n; k++) { const t = (k + .5) / n; total++; if (inside(ax + (bx - ax) * t, az + (bz - az) * t)) covered++; }
+    }
+    if (covered / total > .85) r.hidden = true;
+  }
+  // (os vãos de calçada precisam ser convexos: o contorno vai em triângulos)
+  for (const [ring] of lots) for (const t of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) (world.sidewalkVoids ||= []).push(t.map((i) => ring[i]));
 }
 
 /** pista de 8 raias (400 m) em volta do campo (planta do OSM) */
@@ -620,6 +650,7 @@ function computeParking(C, carRoads, RI, insideSolid, nearWall, treeGrid, stallS
   const palette = [['#f4f4f4', 34], ['#b9bdc2', 24], ['#1d1f22', 20], ['#6b7076', 10], ['#b3202a', 6], ['#2a4f8f', 6]];
   const pickColor = () => { let r = rnd() * 100; for (const [c, w] of palette) { if ((r -= w) <= 0) return c; } return palette[0][0]; };
   for (const P of C.parkings) {
+    if (P.semVagas) continue;
     const ring = P.rings[0];
     const bb = bboxOf(ring);
     // corredores: vias internas cujo trecho cai dentro do estacionamento; senão, corredores sintéticos
@@ -675,9 +706,9 @@ function computeParking(C, carRoads, RI, insideSolid, nearWall, treeGrid, stallS
           // faixas da vaga (laterais)
           for (const sgn of [-1, 1]) {
             const ex = -nz * sgn * (CAR.wid / 2 + 0.35), ez = nx * sgn * (CAR.wid / 2 + 0.35);
-            stallSegs.push([[cx + ex - nx * (CAR.len / 2 + 0.2), cz + ez - nz * (CAR.len / 2 + 0.2)], [cx + ex + nx * (CAR.len / 2 + 0.2), cz + ez + nz * (CAR.len / 2 + 0.2)]]);
+            stallSegs.push(Object.assign([[cx + ex - nx * (CAR.len / 2 + 0.2), cz + ez - nz * (CAR.len / 2 + 0.2)], [cx + ex + nx * (CAR.len / 2 + 0.2), cz + ez + nz * (CAR.len / 2 + 0.2)]], { cor: P.cor }));
           }
-          if (rnd() < 0.66) placed.push({ x: cx, z: cz, yaw: Math.atan2(nx, nz) + (rnd() < 0.5 ? Math.PI : 0), color: pickColor(), ring: car });
+          if (rnd() < (P.slab ? .35 : 0.66)) placed.push({ x: cx, z: cz, yaw: Math.atan2(nx, nz) + (rnd() < 0.5 ? Math.PI : 0), color: pickColor(), ring: car });
         }
       }
     }
@@ -686,7 +717,7 @@ function computeParking(C, carRoads, RI, insideSolid, nearWall, treeGrid, stallS
 }
 
 // ================================================================ 2) construir
-export function buildCampus(C, { scene, renderer, terrain, world, roads, rendered, quality = 'high' }) {
+export function buildCampus(C, { scene, renderer, terrain, world, roads, rendered, models = null, quality = 'high' }) {
   const root = new THREE.Group();
   root.name = 'campus-cidade-de-deus';
   const rnd = mulberry32(777);
@@ -721,9 +752,36 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
   };
 
   // ---------------------------------------------------- prédios
+  // Modelados no Blender: aqui só a colisão, os contornos e o que as placas e entradas precisam.
+  const modelled = createModelSet(models, terrain);
+  root.add(modelled.root);
+  function addModelled(b, outer) {
+    if (!modelled.add(b)) return false;
+    const vols = modelVolumes(terrain, b), base = b.groundY ?? H(...outer[0]), A = principalAxis(outer);
+    const top = Math.max(...vols.map((v) => v.top));
+    const heights = outer.map((p) => H(...p));
+    for (const v of vols) {
+      builder.addSolid(v.rings, v.top, 'cdd_office');
+      const edge = v.top + v.rim, n = v.ring.length;
+      v.ring.forEach(([x, z], i) => {
+        const [px, pz] = v.ring[(i + n - 1) % n], [qx, qz] = v.ring[(i + 1) % n];
+        const turn = Math.abs(Math.atan2((x - px) * (qz - z) - (z - pz) * (qx - x), (x - px) * (qx - x) + (z - pz) * (qz - z)));
+        if (turn > .5) outline.push(x, Math.min(base, H(x, z)), z, x, edge, z);   // só quinas de verdade
+        outline.push(x, edge, z, qx, edge, qz);
+      });
+    }
+    if (b.accent === 'banner') banner(b, vols[0].ring, A, base, vols[0].top);
+    if (b.flag) flagpole(b, A);
+    if (b.name && !b.gateBuilding) label(buildingLabel(b), A.cx, top + 3, A.cz, buildingIcon(b));
+    specs.push({ b, info: { gMin: base, gMax: Math.max(base, ...heights), top, cx: A.cx, cz: A.cz }, A });
+    return true;
+  }
+  const buildingLabel = (b) => `${b.num ? String(b.num).padStart(2, '0') + ' · ' : ''}${b.name}`;
+  const buildingIcon = (b) => b.name.startsWith('Fundação') ? '🎓' : b.name.startsWith('Espaço') ? '🌿' : b.name.startsWith('Museu') ? '🏛' : b.name.startsWith('Ginásio') ? '🏀' : b.name.includes('Heliponto') ? '🚁' : b.name.startsWith('Estacionamento') ? '🅿' : b.name.startsWith('Portaria') ? '🚧' : '🏦';
   for (const b of C.buildings) {
     if (b.structure === 'pergola') { buildPergola(b); continue; }
     const outer = b.rings[0];
+    if (addModelled(b, outer)) continue;
     const style = styleFor(b);
     const info = builder.add({
       id: b.planId || b.name, rings: b.rings, height: b.height, style, floorH: b.height / (b.levels || 2),
@@ -760,21 +818,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
         box(accent, (e.ax + e.bx) / 2 + e.nx * 0.12, vo.groundY + (vo.top - vo.groundY) * 0.5, (e.az + e.bz) / 2 + e.nz * 0.12, e.L + 0.25, b.planId === 'b3' ? 1.25 : .45, 0.25, yawOf(e.dx, e.dz));
       }
     }
-    if (b.accent === 'banner') {
-      // banner vertical vermelho no centro da fachada sul mais longa
-      const e = edges.filter((x) => x.L > A.L * 0.6).sort((p, q) => q.nz - p.nz)[0];
-      if (e) {
-        // posição medida a partir da ponta leste da fachada (bannerEast: 0 = leste, 1 = oeste)
-        const t = e.ax > e.bx ? (b.bannerEast ?? .5) : 1 - (b.bannerEast ?? .5);
-        const mx = e.ax + (e.bx - e.ax) * t + e.nx * 0.25, mz = e.az + (e.bz - e.az) * t + e.nz * 0.25;
-        const h0 = (b.frontLevel ?? info.gMin) + 6, h1 = info.top - 1.2;
-        box(accent, mx, (h0 + h1) / 2, mz, 8, h1 - h0, 0.3, yawOf(e.dx, e.dz));
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(7.9, h1 - h0 - .12), new THREE.MeshBasicMaterial({ map: bradescoBannerTexture(renderer) }));
-        banner.name = 'banner-predio-prata';
-        banner.position.set(mx + e.nx * .165, (h0 + h1) / 2, mz + e.nz * .165);
-        banner.rotation.y = Math.atan2(e.nx, e.nz); root.add(banner);
-      }
-    }
+    if (b.accent === 'banner') banner(b, outer, A, info.gMin, info.top);
     if (b.accent === 'faixa') {
       const lv = b.levels || 2, fh = b.height / lv;
       for (let k = 1; k <= lv; k++) for (const e of edges) box(accent, (e.ax + e.bx) / 2 + e.nx * 0.14, info.gMin + fh * k - 0.35, (e.az + e.bz) / 2 + e.nz * 0.14, e.L + 0.25, 0.5, 0.25, yawOf(e.dx, e.dz));
@@ -835,11 +879,11 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
       for (const h of [3.5, 6, 8]) box('#9aa0a6', px, vo.top + h, pz, 2.2, 0.08, 0.08, yawOf(VA.ux, VA.uz));
     }
     if (b.roofText) roofBand(b.roofText, outer, info.top, A);
-    if (b.flag) flagpole(b, A, info);
+    if (b.flag) flagpole(b, A);
     roofItems(b, outer, info.top, A);
 
     // rótulo
-    if (b.name && !b.gateBuilding) label(`${b.num ? String(b.num).padStart(2, '0') + ' · ' : ''}${b.name}`, A.cx, vols[vols.length - 1].top + 3, A.cz, b.name.startsWith('Fundação') ? '🎓' : b.name.startsWith('Espaço') ? '🌿' : b.name.startsWith('Museu') ? '🏛' : b.name.startsWith('Ginásio') ? '🏀' : b.name.includes('Heliponto') ? '🚁' : b.name.startsWith('Estacionamento') ? '🅿' : b.name.startsWith('Portaria') ? '🚧' : '🏦');
+    if (b.name && !b.gateBuilding) label(buildingLabel(b), A.cx, vols[vols.length - 1].top + 3, A.cz, buildingIcon(b));
     specs.push({ b, info, A });
   }
 
@@ -848,6 +892,12 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
     const ring = C.helideck.rings[0];
     let gMax = -Infinity, gMin = Infinity;
     for (const [x, z] of ring) { gMax = Math.max(gMax, H(x, z)); gMin = Math.min(gMin, H(x, z)); }
+    if (modelled.add(C.helideck)) {
+      const [v] = modelVolumes(terrain, C.helideck), A = principalAxis(ring);
+      builder.addSolid(v.rings, v.top, 'cdd_garage');
+      for (const e of ringEdges(ring)) outline.push(e.ax, H(e.ax, e.az), e.az, e.ax, v.top + v.rim, e.az, e.ax, v.top + v.rim, e.az, e.bx, v.top + v.rim, e.bz);
+      label('11 · Heliponto Bradesco', A.cx, v.top + 4, A.cz, '🚁');
+    } else {
     const top = gMax + 0.6;
     builder.add({ id: 'heliponto', rings: [ring], groundY: gMin, height: top - gMin, style: styleFor({ windows: '#3a4a5a', style: 'garage' }), floorH: 3.2, wall: '#cfcfca', roof: '#e3e5e6', roofShape: 'flat' });
     const A = principalAxis(ring);
@@ -855,12 +905,16 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
     eCircle(A.cx + A.ux * 16, top + 0.07, A.cz + A.uz * 16);
     for (const [x, z] of ring) outline.push(x, gMin, z, x, top + 0.5, z);
     label('11 · Heliponto Bradesco', A.cx, top + 4, A.cz, '🚁');
+    }
   }
 
   // ---------------------------------------------------- estruturas pontuais
   for (const p of C.points) {
     const y = H(p.x, p.z);
-    if (p.kind === 'totem') {
+    if (p.modelo && models?.has(p.modelo)) {
+      if (modelled.add(p)) for (const v of modelVolumes(terrain, p)) builder.addSolid(v.rings, v.top, 'cdd_office');
+      if (p.kind === 'totem') label('Coluna Bradesco', p.x, y + p.height + 4.5, p.z, '📍');
+    } else if (p.kind === 'totem') {
       cyl('#e9e7e2', p.x, y - 0.2, p.z, 3.2, 3.4, 0.7, 20);
       cyl('#f5f5f3', p.x, y + 0.5, p.z, p.radius, p.radius * 1.1, p.height, 16);
       box(RED, p.x, y + 0.5 + p.height + 1.4, p.z, 2.9, 2.9, 2.9);
@@ -943,11 +997,16 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
       builder.addBarrier(w, WALL_H);
     }
     // (C.wallLevel: base do muro no nível da calçada da rua onde o lado de dentro foi rebaixado)
-    const wg = campusWallGeometry(C.walls, C.wallLevel ? (x, z) => C.wallLevel(x, z) ?? H(x, z) : H, WALL_H);
-    const wall = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    const wg = campusWallGeometry(C.walls, C.wallLevel ? (x, z) => C.wallLevel(x, z) ?? H(x, z) : H, WALL_H, .24, (C.portarias || []).map((P) => ({ x: P.frame.x, z: P.frame.z, r: 62 })));
+    const wall = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ map: roughcastTexture(renderer), vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, shadowSide: THREE.BackSide }));
     wall.castShadow = wall.receiveShadow = true;
     wall.name = 'muro-campus';
     root.add(wall);
+    // cerca viva por cima do muro onde há terreno livre do lado de dentro (nunca no trecho branco das portarias)
+    const hedge = new THREE.Mesh(wallHedgeGeometry(C.walls, H, { height: WALL_H, inside: (x, z) => C.inRegion(x, z, 0),
+      free: (x, z) => C.inRegion(x, z, .3) && !C.insideSolid(x, z, .7) && C.RI.clearance(x, z).d > 1.6 && ![...(C.portarias || []), C.vilaYara, C.goiabinha, C.pedestrianGate].some((P) => P && Math.hypot(x - P.frame.x, z - P.frame.z) < (P.pistas ? 62 : 16)) }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide }));
+    hedge.castShadow = hedge.receiveShadow = true; hedge.name = 'cerca-viva-muro'; root.add(hedge);
   }
 
   // ---------------------------------------------------- portarias e portões
@@ -1061,16 +1120,19 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
   if(leisure){root.add(leisure.root);for(const solid of leisure.solids)builder.addSolid(solid.rings,solid.top,null,solid.stepable);}
   const exclusions=[...details.exclusions,...foundations.exclusions,...amenities.exclusions,...landmarks.exclusions,...(leisure?.exclusions||[])];
   C.detailOccupied=createRegionTest(exclusions);
-  const allowedTrees=C.trees.filter(t=>!C.detailOccupied(t.x,t.z));
+  // largo do chafariz em frente ao Prédio Azul: aberto até a rua, com árvores só dos lados
+  const largo=[[-92.2,-121.6],[-61.8,-106.3],[-47.2,-139.8],[-74.0,-153.3]];
+  const allowedTrees=C.trees.filter(t=>!C.detailOccupied(t.x,t.z)&&!pointInPolygon(t.x,t.z,[largo]));
   C.treeSourceCount=allowedTrees.length;
-  C.trees=halveTrees(allowedTrees,new Set(C.monkeys.filter(m=>m.onTree).map(m=>m.tree)));
+  C.trees=halveTrees(allowedTrees,new Set(C.monkeys.filter(m=>m.onTree).map(m=>m.tree)),quality==='low'?.55:.72);
   C.palms=C.palms.filter(t=>!C.detailOccupied(t.x,t.z));
   C.cars=C.cars.filter(c=>!c.ring.some(p=>C.detailOccupied(...p)));
   C.monkeys=C.monkeys.filter(m=>!C.detailOccupied(m.x,m.z)&&(!m.onTree||C.trees.includes(m.tree)));
   // mata em volta das escadarias de referência (não entra no sorteio que reduz as copas)
-  C.trees.push(...landmarks.trees.filter(t=>!C.detailOccupied(t.x,t.z)));
+  C.trees.push(...landmarks.trees.filter(t=>t.fixed||!C.detailOccupied(t.x,t.z)));
   C.palms.push(...landmarks.palms.filter(t=>!C.detailOccupied(t.x,t.z)));
   C.streetTreeCount=C.trees.filter(t=>t.sidewalk).length;
+  growCanopy(C.trees,{blocked:(x,z,r)=>C.insideSolid(x,z,r)});
   function pedestrianGate(g) {
     // guarita de pedestres junto ao vão do muro (lado de dentro)
     // (g.built: portaria levantada em campo, construída em portaria-pedestres.js — aqui só o rótulo)
@@ -1122,6 +1184,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
   // ---------------------------------------------------- árvores, palmeiras, macacos
   const trees = makeTreeMeshes(C.trees, terrain, { quality, detail: true, sidewalkHeightAt: roads?.sidewalkHeightAt });
   trees.name = 'arvores-campus';
+  let lodFrame = 0;
   trees.userData.noPaintball=true;
   root.add(trees);
   if (C.palms.length) {const palms=makePalmMeshes(C.palms,terrain);palms.userData.noPaintball=true;root.add(palms);}
@@ -1149,6 +1212,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
   }
   const buildingsRoot = builder.finish(root);
   buildingsRoot.name = 'predios-campus';
+  mergePlainMeshes(root);
   scene.add(root);
 
   const sprites = labels.map((l) => {
@@ -1161,7 +1225,8 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
     return sp;
   });
 
-  function update(dt, playerPos, t) {
+  function update(dt, playerPos, t, eye = playerPos) {
+    if (lodFrame++ % 12 === 0) trees.userData.updateLod(eye);
     amenities.update(dt,playerPos);
     for (const a of arms) {
       const near = Math.hypot(playerPos.x - a.x, playerPos.z - a.z) < 12;
@@ -1173,7 +1238,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
     flags.forEach((f) => { f.rotation.y = f.userData.base + Math.sin(t * 2.2 + f.userData.ph) * 0.25; });
   }
 
-  return { root, builder, sprites, update, spawnPoints, details, foundations, amenities, landmarks, leisure,
+  return { root, builder, sprites, update, updateLod: trees.userData.updateLod, spawnPoints, details, foundations, amenities, landmarks, leisure,
     surfaceHeightAt:(x,z,maxY)=>Math.max(details.surfaceHeightAt(x,z,maxY),foundations.surfaceHeightAt(x,z,maxY),amenities.surfaceHeightAt(x,z,maxY),landmarks.surfaceHeightAt(x,z,maxY),leisure?leisure.surfaceHeightAt(x,z,maxY):-Infinity),
     count: C.buildings.length, cars: C.cars.length, trees: C.trees.length };
 
@@ -1189,6 +1254,21 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
       out.push({ ax, az, bx, bz, L, dx, dz, nx: sign > 0 ? dz : -dz, nz: sign > 0 ? -dx : dx });
     }
     return out;
+  }
+  /** banner vertical vermelho na fachada sul mais longa (Prata) */
+  function banner(b, ring, A, base, top) {
+    const e = ringEdges(ring).filter((x) => x.L > A.L * 0.6).sort((p, q) => q.nz - p.nz)[0];
+    if (e) {
+      // posição medida a partir da ponta leste da fachada (bannerEast: 0 = leste, 1 = oeste)
+      const t = e.ax > e.bx ? (b.bannerEast ?? .5) : 1 - (b.bannerEast ?? .5);
+      const mx = e.ax + (e.bx - e.ax) * t + e.nx * 0.25, mz = e.az + (e.bz - e.az) * t + e.nz * 0.25;
+      const h0 = (b.frontLevel ?? base) + 6, h1 = top - 1.2;
+      box(b.accentColor || RED, mx, (h0 + h1) / 2, mz, 8, h1 - h0, 0.3, yawOf(e.dx, e.dz));
+      const banner = new THREE.Mesh(new THREE.PlaneGeometry(7.9, h1 - h0 - .12), new THREE.MeshBasicMaterial({ map: bradescoBannerTexture(renderer) }));
+      banner.name = 'banner-predio-prata';
+      banner.position.set(mx + e.nx * .165, (h0 + h1) / 2, mz + e.nz * .165);
+      banner.rotation.y = Math.atan2(e.nx, e.nz); root.add(banner);
+    }
   }
   function tentRoof(ring, top, color, A) {
     const apex = [A.cx, top + Math.min(7, Math.max(3, A.W * 0.16)), A.cz];
@@ -1266,7 +1346,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
     }
     for (const o of [-w / 2 + 0.5, w / 2 - 0.5]) cyl('#6f757a', px + A.ux * o, top, pz + A.uz * o, 0.12, 0.12, 1.3, 6);
   }
-  function flagpole(b, A, info) {
+  function flagpole(b, A) {
     const [px, pz] = b.flagAt ?? A.at(A.uMin - 6, A.vMax + 4);   // flagAt: posição levantada [x, z]
     const gy = H(px, pz);
     cyl('#c9ced2', px, gy, pz, 0.07, 0.1, 10, 8);

@@ -142,6 +142,8 @@ export function fitPortariaRoads(P, world, C) {
   for (const [ring, kind] of [[under, ASPHALT], [P.forecourt, STREET], [P.plazaRing, ASPHALT]]) world.areas.push({ id: 'cdd/portaria', tags: {}, kind: 'parking', rings: [ring], color: UNDER[kind], plain: true });
   // ao longo do pátio de dentro a rua interna não tem calçada nem guia do lado de cá (recorte exato: polígonos convexos)
   for (let i = 1; i < P.plaza.length; i++) { const a = P.plaza[i - 1], b = P.plaza[i]; (world.sidewalkVoids ||= []).push([P.at(a[0], D / 2 - 1), P.at(b[0], D / 2 - 1), P.at(...b), P.at(...a)]); }
+  // nem a calçada da rua pública entra no pátio da frente
+  { const vs = P.frente.filter(([s]) => s >= f0 && s <= f1).map((k) => k[1]), deep = Math.min(...vs) - .6; (world.sidewalkVoids ||= []).push([P.at(f0, 0), P.at(f1, 0), P.at(f1, deep), P.at(f0, deep)]); }
   // faixa de pedestres do pátio até o outro lado da rua interna: guia rebaixada na chegada (roads.js) e sem árvore ali (nature.js)
   if (P.faixaInterna) {
     const [v0, v1, from] = P.faixaInterna, mid = (v0 + v1) / 2;
@@ -170,13 +172,18 @@ export function fitPortariaRoads(P, world, C) {
   return P.lanes;
 }
 
-const paintFascia = (name, fraction = .56) => (g, w, h) => {
-  // visto da rua: faixa vermelha "bradesco" do lado da emenda das lajes e o nome em fundo branco
-  const split = w * fraction;
-  g.fillStyle = WHITE; g.fillRect(0, 0, w, h); g.fillStyle = RED; g.fillRect(0, h * .08, split, h * .84);
+/** Testeira vista da rua: vermelha com a marca, faixa em diagonal que passa por magenta e lilás, e o
+ * nome da portaria em preto sobre o branco (a mesma arte nas três portarias de carros). */
+export const paintFascia = (name, fraction = .56, long = 0) => (g, w, h) => {
+  g.fillStyle = WHITE; g.fillRect(0, 0, w, h);
+  const x = w * fraction, lean = h * .9;
+  const band = (x0, x1, color) => { g.fillStyle = color; g.beginPath(); g.moveTo(x0 + lean, 0); g.lineTo(x1 + lean, 0); g.lineTo(x1, h); g.lineTo(x0, h); g.fill(); };
+  const fade = g.createLinearGradient(x - w * .12, 0, x + lean, 0);
+  fade.addColorStop(0, RED); fade.addColorStop(.55, '#c2185b'); fade.addColorStop(1, '#8e3a86');
+  band(-lean, x, fade); band(x, x + h * .22, '#ded9e2');
   g.textBaseline = 'middle'; g.textAlign = 'center';
-  g.fillStyle = '#ffffff'; g.font = `bold ${Math.round(h * .58)}px Arial`; g.fillText('bradesco', split / 2, h * .52);
-  g.fillStyle = '#20242a'; g.font = `${Math.round(h * .4)}px Arial`; g.fillText(name, split + (w - split) / 2, h * .53);
+  g.fillStyle = '#ffffff'; g.font = `600 ${Math.round(h * .54)}px Arial`; g.fillText('bradesco', x * (.5 + long), h * .53);
+  g.fillStyle = '#20242a'; g.font = `600 ${Math.round(h * .34)}px Arial`; g.fillText(name, x + (w - x) * .58, h * .53, (w - x) * .74);
 };
 
 /** Atlas dos textos pintados na pista ("REDUZA" em cima, "PARE" embaixo), desbotados como no local.
@@ -380,7 +387,7 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   // (começa depois do pórtico da ponta, para a perna vermelha não cobrir o nome)
   {
     const [t0, t1] = P.testeira ?? [2.75, mid - .3];
-    kit.sign(`portaria-${P.id || 'cdd'}`, paintFascia(P.name || 'Portaria', P.marcaFim), f, X((t0 + t1) / 2), top - y0 - .5, z(-D / 2 - .03), t1 - t0 - .3, 1.05, { reverse: P.inward > 0, size: [2048, 128] });
+    kit.sign(`portaria-${P.id || 'cdd'}`, paintFascia(P.name || 'Portaria', P.marcaFim), f, X((t0 + t1) / 2), top - y0 - .43, z(-D / 2 - .03), t1 - t0 - .3, 1.34, { reverse: P.inward > 0, size: [2048, 112] });
   }
   // ---- pilar-letreiro vermelho na ponta da cobertura (Wenceslau Brás): lâmina alta que sobe do
   // chão, passa a laje e serve de fundo para a marca
@@ -462,6 +469,16 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
     }
     for (let k = 0; k < 6; k++) { const [hx, hz] = p(.4 + k * .46, r * .55); kit.sphere(HEDGE, frameAt(hx, hz, 0, gy), 0, 1.05, 0, .6, .75); }
   }
+  // ---- jardim ao lado da boca: mureta bege baixa em curva, terra e cerca viva até o muro
+  for (const line of P.jardim ? [P.jardim] : []) for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], length = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(length / 1.6)), m = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length], put = (t, o) => P.at(a[0] + (b[0] - a[0]) * t + m[0] * o, a[1] + (b[1] - a[1]) * t + m[1] * o);
+    for (let k = 0; k < n; k++) {
+      const p = put(k / n, 0), q = put((k + 1) / n, 0), gp = ground(...p), gq = ground(...q), ring = [put(k / n, .3), put((k + 1) / n, .3), put((k + 1) / n, 1.5), put(k / n, 1.5)], y = Math.min(gp, gq);
+      kit.wall('#cdb994', p, q, .3, gp - .3, gp + .75, gq - .3, gq + .75); kit.prism(k % 2 ? HEDGE : '#33682f', ring, y, y + 1.15 + (k % 3) * .06);
+      solids.push({ rings: [[p, q, put((k + 1) / n, 1.5), put(k / n, 1.5)]], top: y + 1.2, kind: 'jardim-portaria' });
+    }
+  }
+  if (P.jardim) exclusions.push({ kind: 'jardim-portaria', rings: [[...P.jardim.map(([s, v]) => P.at(s, v - 1)), P.at(P.jardim.at(-1)[0], -4), P.at(23.5, -2)]] });
   // ======== equipamentos da boca (levantados nas fotos da Portaria Wenceslau Brás) ========
   /** ponto do mundo [x, y, z] em (s, v), `lift` acima do chão */
   const at3 = (s, v, lift = 0) => { const [x, zz] = P.at(s, v); return [x, ground(x, zz) + lift, zz]; };

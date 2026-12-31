@@ -10,6 +10,7 @@ import { generateProcedural } from './procedural.js';
 import { buildVegetation } from './vegetation.js';
 import { buildWater, buildBarriers, buildTrafficSignals, buildLabels, buildQuarterBoundary } from './props.js';
 import { updateNature } from './nature.js';
+import { buildBackdrop } from './backdrop.js';
 import { addMapPlaces } from './places.js';
 
 // API pública do MAPA (mundo real: OSM + relevo SRTM). Outros módulos importam SÓ daqui.
@@ -30,6 +31,7 @@ export { createBuildingBuilder, specFromOsm, PALETTE } from './buildings.js';
 export { makeTreeMeshes, makePalmMeshes } from './vegetation.js';
 export { createWaterMaterial, createSidewalkTrees, buildCampusGrass, createFoliageCloud, createFoliageMaterial } from './nature.js';
 export { ROAD_CLASSES } from './world.js';
+export { tileStaticMeshes, mergePlainMeshes } from './tiles.js';
 
 /** baixa o GeoJSON do OSM e a grade de relevo */
 export async function loadMapData(base, { beforeParse } = {}) {
@@ -96,13 +98,12 @@ export async function buildMap(game, { data, plugins = [] }) {
 
   await status('Pintando uso do solo, calçadas e rios...', 28);
   map.ground = paintGround(world, terrain.bounds, renderer, quality.groundPx);
-  const { mesh: terrainMesh, skirt } = terrain.buildMesh(map.ground.texture);
+  const detailRects = plugins.map((p) => p.detailGroundRect?.(map)).filter(Boolean);
+  const { mesh: terrainMesh, skirt } = terrain.buildMesh(map.ground.texture, { tolerance: .08, holes: detailRects });
   scene.add(terrainMesh, skirt);
-  for (const p of plugins) {
-    const rect = p.detailGroundRect?.(map);
-    if (!rect) continue;
+  for (const rect of detailRects) {
     const detail = paintGround(world, rect, renderer, quality.detailPx);
-    scene.add(terrain.buildDetailMesh(rect, detail.texture));
+    scene.add(terrain.buildDetailMesh(rect, detail.texture, { tolerance: .015 }));
   }
   map.masks = buildMasks(world, terrain.bounds);
 
@@ -122,6 +123,12 @@ export async function buildMap(game, { data, plugins = [] }) {
   if (map.surroundingsEnabled) for (const s of generateProcedural(world, map.masks, terrain, { skipQuarter: map.reserved.length > 0 })) map.proc.add(s);
   map.procRoot = map.proc.finish(scene);
   map.procRoot.name = 'predios-procedurais';
+
+  // entorno desligado: vizinhança leve no lugar do descampado (colide como o resto)
+  if (!map.surroundingsEnabled && world.quarter) {
+    map.backdrop = buildBackdrop(world, map.masks, terrain, { quality: quality.name, addSolid: (rings, top) => map.proc.addSolid(rings, top) });
+    scene.add(map.backdrop.root);
+  }
 
   await status('Plantando árvores...', 72);
   map.veg = buildVegetation(renderWorld, map.masks, terrain, { quality: quality.name, sidewalkHeightAt: map.roads.sidewalkHeightAt, exclude: map.reserved,

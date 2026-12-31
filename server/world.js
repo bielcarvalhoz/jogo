@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createHeadlessMap } from '../src/map/index.js';
 import { createCampusPlugin } from '../src/campus/index.js';
+import { modelVolumes } from '../src/campus/models.js';
 import { pointInPolygon, distToSegment, SpatialGrid } from '../src/shared/geo.js';
 import { multiplayerLandmarks } from '../src/shared/multiplayer.js';
 import { createRegionCanvas } from './region-canvas.js';
@@ -30,6 +31,8 @@ export function createWorldQueries(map, campus) {
   for (const b of campus.buildings) {
     if (b.structure === 'pergola') continue;
     const p = b.rings[0][0], y = terrain.platformFor(b)?.height ?? terrain.heightAt(...p);
+    // prédio escalonado (Vermelho, Azul...): um volume por corpo, como na colisão do cliente
+    if (b.solidos?.length) { for (const v of modelVolumes(terrain, b)) add(v.rings, y - 3, v.top); continue; }
     add(b.rings, y - 3, y + (b.height || 9));
   }
   // Split walls into short segments. A diagonal wall's bounding box must not

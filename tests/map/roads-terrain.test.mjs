@@ -90,7 +90,7 @@ test('Red and Ruby share the approach datum across their bridge and grade both c
   const road = { id: 'under-bridge', w: 5, pts: [[15, 50], [85, 50]], internal: true };
   const red = { planId: 'b3', rings: [rect(35, 25, 65, 40)] }, ruby = { planId: 'b5', rings: [rect(35, 60, 65, 75)] };
   gradeCampusTerrain({ roads: [road] }, terrain, { buildings: [red, ruby] });
-  const pair = pairedEntrances(red, ruby, [road]), datum = terrain.roadHeightAt(road, pair.red.x, pair.red.z);
+  const pair = pairedEntrances(red, ruby, [road]), datum = (terrain.roadHeightAt(road, pair.red.x, pair.red.z) + terrain.roadHeightAt(road, pair.ruby.x, pair.ruby.z)) / 2;   // (as portas não ficam mais frente a frente)
   assert.equal(red.groundY, ruby.groundY);
   assert.ok(Math.abs(red.groundY - datum - .05) < 1e-8);
   assert.ok(terrain.platformFor(red).height < terrain.platformFor(red).min, 'uphill Red foundation is cut');

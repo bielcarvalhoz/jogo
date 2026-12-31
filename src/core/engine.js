@@ -59,7 +59,7 @@ export function createEngine({ quality, container, isIdle = () => false }) {
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 10, far: 1200 });
   sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
   sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.04;
+  sun.shadow.normalBias = 0.07;
   scene.add(sun, sun.target);
   const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x6a5a48, 0.25);
   scene.add(hemi);

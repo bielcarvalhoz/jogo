@@ -267,7 +267,7 @@ export function buildQuarterBoundary(quarter, terrain, openings = []) {
       void main(){ vA = alpha; vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `uniform float uTime; varying float vA; varying float vY;
       void main(){ float pulse = 0.65 + 0.35 * sin(uTime * 2.0 + vY * 0.8);
-        gl_FragColor = vec4(1.0, 0.78, 0.25, vA * vA * 0.55 * pulse); }`,
+        gl_FragColor = vec4(1.0, 0.78, 0.25, vA * vA * 0.14 * pulse); }`,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 20;

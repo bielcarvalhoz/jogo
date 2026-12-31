@@ -146,6 +146,8 @@ export function buildPedestrianGate(kit, G, { ground, surfaceAt }) {
     const band = (color, va, vb, at) => { const n = Math.max(1, Math.ceil((e1 - e0) / 1.2)); for (let i = 0; i < n; i++) { const sa = e0 + (e1 - e0) * i / n, sb = e0 + (e1 - e0) * (i + 1) / n; kit.quad(color, at(sa, va), at(sb, va), at(sb, vb), at(sa, vb), [0, 1, 0]); } };
     for (let v = v0 + .3; v + .45 <= v1 - .15; v += .9) band(PAINT, v, v + .45, onRoad(.04));   // faixa branca comum (no Earth parece azul por causa da sombra)
   }
+  // árvores de rua na calçada, dos dois lados do portal (Street View)
+  const trees = (G.arvores || []).map(([s, v, size]) => { const [x, z] = G.at(s, v), y = ground(x, z); kit.prism('#5b4a39', [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([i, j]) => G.at(s + i, v + j)), y - .1, y + .27); return { x, z, s: size, r: s, v: .5 }; });
   exclusions.push({ kind: 'portaria-pedestres', rings: [[G.at(G.rua[0], -G.rua[2] - .5), G.at(G.rua[1], -G.rua[2] - .5), G.at(G.rua[1], B + 2.5), G.at(G.rua[0], B + 2.5)]] });
-  return { solids, surfaces, exclusions, top, levels: { up, low } };
+  return { solids, surfaces, exclusions, trees, top, levels: { up, low } };
 }

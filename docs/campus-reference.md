@@ -148,6 +148,19 @@ O limite antigo de 0,9 m de corte/aterro foi substituído por plataformas locais
 
 As consultas do jogador usam os mesmos triângulos de asfalto, calçadas, plataformas, patamares, degraus e rampas que são desenhados. Bases têm acessos laterais curtos com corrimãos onde há espaço e desnível apropriados junto às vias/estacionamentos. As escadas curvas do Azul têm espelhos de até 17 cm. Apoios e colisões dos prédios continuam sob responsabilidade do construtor existente. A alteração não abre interiores.
 
+## Prédios modelados no Blender (12/2026)
+
+36 modelos trocam os blocos extrudados da planta por volumes medidos em 24 vistas 3D do Google Earth (05/2024), com a câmera do jogo na mesma posição, rumo e abertura para conferir. As imagens serviram só de referência; nenhuma entra no jogo nem no repositório.
+
+- `scripts/blender/predios.py` descreve cada prédio (planta em metros do jogo, altitudes do Earth, janelas, faixas, cobertura); `malha.py` traz as peças e assa a oclusão nas cores dos vértices; `gerar.py` grava `public/models/campus/predios.glb.gz` (1,4 MB) e `scripts/campus/modelos.json` (contornos e topos). Para mudar um prédio: `python3 -m pip install bpy`, `python3 scripts/blender/gerar.py` (uns 12 s, sem abrir o Blender; `--blend arquivo.blend` salva a cena) e `npm run campus`.
+- A malha é só visual. Colisão, servidor, entradas, placas e relevo saem dos `solidos` e da planta no geojson. Sem o arquivo de malhas, o jogo volta ao construtor antigo (`src/campus/models.js`).
+- Letreiros têm só o nome, sem logotipo (`SIGNS`, em `models.js`).
+- **Mata** (`src/campus/canopy.js`): fica 72% das copas mapeadas (55% no Low), cada uma cresce até encostar nas vizinhas, com tronco alto para andar e enxergar por baixo. O largo em frente ao Azul fica aberto.
+- **Vizinhança leve** (`src/map/backdrop.js`): com o entorno desabilitado, casas em instâncias ocupam as quadras até 170/280/420 m da divisa (Low/Med/High). Seguem as ruas reais, mas são inventadas.
+- **Mudaram de lugar**, pela triangulação de duas vistas: Coluna, antena parabólica, silos, heliponto do Hangar e os pátios ao sul da Coluna. Saíram três prédios da planta que não aparecem no Earth (`b53`, `b56`, `b61`) e entrou o galpão ao sul da Fundação Unid. I.
+
+Limites: fachadas escondidas pela mata (térreo do Amarelo, fundos do CGE e do Saúde, lado sul do Marfim) são estimadas. O banner do Prata ficou onde o levantamento em campo o colocou, a 2/3 da fachada; no Earth de 05/2024 ele aparece no meio.
+
 ## Sobreposição de superfícies
 
 Muros usam um único sólido com quinas contínuas e tampa compartilhada, em vez de caixas de cobertura que se cruzam. Trechos OSM substituídos por esse muro são removidos por segmento; os trechos independentes são preservados. Calçadas são recortadas nos encontros; pintura recebe separação de altura e deslocamento de profundidade. Letreiros dos dois lados de um totem ficam separados pela espessura do suporte.
@@ -163,3 +176,20 @@ As dimensões de marquises, escadas, mobiliário e jardins são aproximações b
 ## Pistolinha de tinta
 
 Modelo simples preso à câmera, com bolinhas coloridas e manchas nas superfícies. Clique para disparar (no modo arrastar, somente clique sem arrasto); `V` alterna a cor. A cor também pode ser escolhida no menu inicial ou pelo botão do HUD. No celular, o botão de disparo não interfere nos gestos de olhar/voar. Paleta: Cinza, Prata, Vermelho, Rubi, Amarelo, Azul, Marfim, Verde e Marrom. Limites de 16 bolinhas e 96 marcas, reutilizadas; colisão por segmento evita atravessar paredes finas, folhas/grama/água são excluídas antes do raycast. A tinta é visual e fica somente na sessão local, sem persistência ou dano.
+
+## Muros, ruas de fora, portaria Vila Yara e entradas (12/2026)
+
+Rodada feita com imagens ao nível do chão: Street View (fev/2024) nas cinco portarias e fotos públicas do Google Maps tiradas dentro da matriz. As imagens serviram **só de comparação**; nenhuma está no repositório.
+
+- **Portaria Vila Yara** (`src/campus/portaria-vila-yara.js`, feição `portaria-vila-yara`): refeita por triangulação das vistas da rua. Testeira de 20 m, dois pórticos, recepção branca na esquina, guarita, ilhas, portões e faixa de pedestres.
+- **Muro do campus** (`src/campus/wall.js`): chapisco marrom com cerca viva por cima; branco perto das portarias.
+- **Ruas que encostam no muro** (`src/map/surroundings.js`, `src/map/roads.js`, `src/campus/postes.js`): agora com pista, calçada, guia, postes e fiação. O brilho dourado da divisa ficou bem mais fraco (`src/map/props.js`), porque cobria o muro.
+- **CTI** (`src/campus/entradas.js` e `cti()` em `predios.py`): posição e rumo da foto 360 calculados por mínimos quadrados (184,8; −80,2). Marquise em asa, anel baixo do tambor, letreiro só com o nome, via de bloquete com borda de tijolo, jardim e balizadores.
+- **Museu**: tijolo vermelho, porta em arco, patamar, busto e canhões. O terreno em frente subiu cerca de 4 m, até o nível da rua.
+- **Vermelho**: venezianas no térreo, letreiro só com a frase e marquise de treliça de 16 m. A passarela foi para onde a vista de topo e a foto de nov/2025 mostram; a porta fica ao lado dela.
+- **Azul, Verde e arquibancada**: térreo com pilares e marquise curva; portal vermelho; corrimãos e blocos escuros nos corredores.
+
+- **Cinza, Marrom, UniBrad, Marfim e Amarelo**: fachadas da entrada refeitas por fotos de fev/2024 a nov/2026; as marquises ficam em `ENTRY_STYLE` (`src/campus/details.js`).
+- **Entradas na encosta** (Cinza, Verde, Marrom e UniBrad): a porta ficava de 1 a 5 m abaixo da rua, no fundo de uma vala aberta pelo platô do prédio. `gradeLandmarks` agora leva o passeio da frente ao nível da rua.
+
+Aproximado, sem foto que confirme: posição da vela e da imagem do Prédio Cristo. A locomotiva segue preta, nº 801 (levantamento da equipe); a foto pública de 2019 mostra azul-claro. A porta da Goiabinha aparece fechada no Street View e fica aberta no jogo, para dar passagem.

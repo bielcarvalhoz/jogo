@@ -1,12 +1,14 @@
 import { pointInPolygon, SpatialGrid } from '../shared/geo.js';
 import { mulberry32 } from '../shared/rng.js';
-import { exteriorEdges } from './reference.js';
+import { exteriorEdges, referenceEntrance } from './reference.js';
 import { createKit, toWorld } from './landmark-kit.js';
 import { planStairway, resolveStairway, stairwaySamples, buildStairway } from './stairway.js';
 import { planPortaria, fitPortariaRoads, buildPortaria } from './portaria.js';
 import { planLot, fitLot, buildLot } from './estacionamento.js';
 import { planPedestrianGate, fitPedestrianGate, gradePedestrianGate, buildPedestrianGate } from './portaria-pedestres.js';
 import { prepareGoiabinha, gradeGoiabinha, buildGoiabinha } from './portaria-goiabinha.js';
+import { prepareVilaYara, gradeVilaYara, buildVilaYara } from './portaria-vila-yara.js';
+import { prepareEntradas, buildEntradas } from './entradas.js';
 import { planLocomotive, settleLocomotive, buildLocomotive } from './locomotive.js';
 import { WALK, prepareAlley, nearestStreet, terraceSamples, planAlleyStair, alleySamples, backDoorFrame, spanAt, buildPrataAccess } from './prata-access.js';
 
@@ -15,6 +17,7 @@ import { WALK, prepareAlley, nearestStreet, terraceSamples, planAlleyStair, alle
 // Fluxo: prepareLandmarks (planta) -> landmarkPlatformLevels + gradeLandmarks (relevo) -> buildLandmarks.
 
 const SIDEWALK = 2.5, FLOOR = 3.6;
+const HILLSIDE = new Set(['b1', 'b10', 'b12', 'b25']);   // Cinza, Verde, Marrom e UniBrad: entrada no nível da rua de cima
 
 /** Depois de ler as feições: ajusta vias, abre o beco e marca os prédios com acesso de referência. */
 export function prepareLandmarks(C, world) {
@@ -53,8 +56,12 @@ export function prepareLandmarks(C, world) {
   // portaria Goiabinha: muro até a calçada da avenida, rampa descendo para a via interna rebaixada
   const goiabinha = marks.find((m) => m.type === 'portaria-goiabinha');
   if (goiabinha) C.goiabinha = prepareGoiabinha(goiabinha, world, C);
+  // portaria Vila Yara: leva o muro até a rua e abre a boca de duas pistas
+  const vilaYara = marks.find((m) => m.type === 'portaria-vila-yara');
+  if (vilaYara) C.vilaYara = prepareVilaYara(vilaYara, world, C);
   const locomotive = marks.find((m) => m.type === 'locomotiva');
   if (locomotive) C.locomotive = planLocomotive(locomotive);
+  prepareEntradas(world, C);
 }
 
 /**
@@ -165,6 +172,44 @@ export function gradeLandmarks(world, terrain, C) {
     report.locomotive = terrain.gradeProfile(samples, { radius: 8.5, band: 7, clearance: 0, minClearance: -.4, protect: (x, z) => bed(x, z) || inBuilding(x, z) });
   }
 
+  if (C.vilaYara) report.vilaYara = gradeVilaYara(C.vilaYara, terrain, inBuilding);
+
+  // Prédios na encosta: a rua da entrada passa de 1 a 5 m acima do piso de baixo, medido no lado de trás. O
+  // platô cortava a frente inteira nesse nível e a porta ficava no fundo de uma vala; aqui o passeio volta ao nível da rua.
+  report.frontages = [];
+  for (const b of C.buildings) {
+    if (!HILLSIDE.has(b.planId)) continue;
+    const e = referenceEntrance(b, roads, (x, z) => (C.inRegion?.(x, z, .3) ?? true) && !inBuilding(x, z));
+    if (!e?.road || e.clearance > 12) continue;
+    const samples = [];
+    const at = (u, v) => [e.x + e.dx * u + e.nx * v, e.z + e.dz * u + e.nz * v];
+    const level = (x, z) => { const s = nearestStreet([e.road], x, z, 60); return s ? terrain.roadHeightAt(e.road, s.x, s.z) : null; }, door = level(...at(0, 0));
+    if (door === null) continue;
+    // do outro lado da rua para cá: o leito também sobe (a via flutuava sobre a vala); em frente à porta, um patamar plano
+    for (let u = -e.L / 2; u <= e.L / 2; u += 1.5) for (let v = -5; v <= e.clearance + e.road.w + 3; v += 1.3) {
+      const [x, z] = at(u, v), y = level(x, z);
+      if (y === null) continue;
+      const flat = v < e.clearance - SIDEWALK ? 1 - Math.min(1, Math.max(0, (Math.abs(u) - 6) / 6)) : 0;
+      samples.push([x, z, y + (door - y) * flat - (v < e.clearance ? .03 : .08)]);
+    }
+    const other = C.buildings.filter((q) => q !== b && !q.gateBuilding);
+    report.frontages.push({ id: b.planId, ...terrain.gradeProfile(samples, { radius: 1.5, band: 3.5, clearance: 0, minClearance: 0, protect: (x, z) => other.some((q) => q.rings?.[0] && pointInPolygon(x, z, q.rings)) }) });
+  }
+
+  // Museu: o jardim da frente fica no nível da rua (o SRTM abria ali um buraco de 4 m entre a via e a casa)
+  const museu = C.buildings.find((b) => b.planId === 'b31');
+  if (museu) {
+    const samples = [];
+    for (let x = 118; x <= 150; x += 1.4) for (let z = -124; z <= -102; z += 1.4) {
+      const s = nearestStreet(roads, x, z, 16);
+      if (inBuilding(x, z) || !s) continue;
+      const y = terrain.roadHeightAt(s.road, s.x, s.z), t = Math.min(1, Math.max(0, (s.d - s.road.w / 2 - SIDEWALK) / 5));
+      if (bed(x, z)) samples.push([x, z, y - .03]);   // (o leito também sobe: a via flutuava sobre o buraco)
+      else if (z > s.z) samples.push([x, z, y + .1 + (Math.max(y, 48.95) - y - .1) * t]);
+    }
+    report.museu = terrain.gradeProfile(samples, { radius: 1.6, band: 3, clearance: 0, minClearance: 0, protect: (x, z) => inBuilding(x, z) });
+  }
+
   // Portaria de pedestres: a calçada da rua e o saguão ficam um lance abaixo do estacionamento.
   if (C.pedestrianGate) {
     const leito = (x, z) => { const s = nearestStreet(roads.filter((r) => r.kind !== 'foot'), x, z, 14); return !!s && s.d - s.road.w / 2 <= .4; };
@@ -258,6 +303,8 @@ export function buildLandmarks(C, { renderer, terrain, world, roads, rendered })
   if (C.lot) plan.lot = { ...C.lot, ...take(buildLot(kit, C.lot, { ground })) };
   if (C.pedestrianGate) plan.pedestrianGate = { ...C.pedestrianGate, ...take(buildPedestrianGate(kit, C.pedestrianGate, { ground, surfaceAt })) };
   if (C.goiabinha) plan.goiabinha = { ...C.goiabinha, ...take(buildGoiabinha(kit, C.goiabinha, { ground, streetMesh: !rendered || !C.goiabinha.avenida || rendered(C.goiabinha.avenida) })) };
+  if (C.vilaYara) plan.vilaYara = { ...C.vilaYara, ...take(buildVilaYara(kit, C.vilaYara, { ground, streetMesh: !rendered || !C.vilaYara.rua || rendered(C.vilaYara.rua) })) };
+  take(buildEntradas(kit, C, { ground, terrain, roads: world.roads }));
   // (o beco do Balança começa no asfalto do pátio)
   const lotAt = (x, z) => { let y = -Infinity; for (const s of plan.lot?.surfaces || []) if (s.y > y && pointInPolygon(x, z, s.rings)) y = s.y; return y; };
   const access = take(buildPrataAccess(kit, C, { ground, roads: world.roads, surfaceAt: (x, z, maxY) => Math.max(surfaceAt?.(x, z, maxY) ?? -Infinity, lotAt(x, z)), sidewalkAt }));

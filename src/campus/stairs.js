@@ -5,7 +5,7 @@ export function planEntranceStairs(C, b, info, e, terrain) {
   const pavilion = b.style === 'pavilion';
   const landing = 1.45, minimumRun = pavilion ? 1.2 : 2.15;
   const rise = pavilion ? .36 : b.planId === 'b17' ? .32 : b.planId === 'b6' ? 1.35 : .9;
-  const preferredWidth = pavilion ? 5.4 : b.planId === 'b17' ? 8 : 4.4;
+  const preferredWidth = pavilion ? 5.4 : b.planId === 'b17' ? 8 : b.planId === 'b3' ? 13.2 : 4.4;
   const at = (u, v) => [e.x + e.dx * u + e.nx * v, e.z + e.dz * u + e.nz * v];
   const limit = Math.min(80, Math.floor((e.clearance - landing - .55) / .30));
   for (let steps = 3; steps <= limit; steps++) {

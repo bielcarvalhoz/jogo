@@ -1,10 +1,23 @@
 import * as THREE from 'three';
 import { pointInPolygon, SpatialGrid, distToSegment } from '../shared/geo.js';
 import { resampleRoad } from '../shared/road-geometry.js';
+import { simplifiedGrid } from './tiles.js';
 
 // Terreno a partir da grade de elevação real (SRTM).
 // heightAt() reproduz EXATAMENTE a mesma triangulação da malha, então qualquer coisa
 // apoiada no chão (ruas, prédios, jogador) fica rente ao relevo, sem flutuar nem afundar.
+
+/** malha de uma grade nx × ny; as normais saem sempre da grade completa, mesmo com os índices simplificados */
+function gridGeometry(pos, uv, nx, ny, H, tolerance, skip) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const index = (limit, hidden) => geo.setIndex(new THREE.BufferAttribute(new Uint32Array(simplifiedGrid(nx, ny, H, { tolerance: limit, skip: hidden })), 1));
+  index(-1);
+  geo.computeVertexNormals();
+  if (tolerance > 0 || skip) index(tolerance || -1, skip);
+  return geo;
+}
 
 export function createTerrain(data, proj) {
   const { nx, ny, heights } = data;
@@ -395,7 +408,14 @@ export function createTerrain(data, proj) {
     return level;
   }
 
-  function buildMesh(groundTexture) {
+  /** células (i0..i1, j0..j1) cobertas pela malha de detalhe de um retângulo em metros */
+  const detailCells = (rect) => ({
+    i0: Math.max(0, Math.floor((rect.x0 - x0) / dx)), i1: Math.min(nx - 1, Math.ceil((rect.x0 + rect.width - x0) / dx)),
+    j0: Math.max(0, Math.floor((rect.z0 - z0) / dz)), j1: Math.min(ny - 1, Math.ceil((rect.z0 + rect.depth - z0) / dz)),
+  });
+
+  /** options.tolerance: desvio (m) aceito ao simplificar trechos planos; options.holes: retângulos cobertos por buildDetailMesh */
+  function buildMesh(groundTexture, { tolerance = 0, holes = [] } = {}) {
     const pos = new Float32Array(nx * ny * 3);
     const uv = new Float32Array(nx * ny * 2);
     for (let j = 0; j < ny; j++)
@@ -407,19 +427,8 @@ export function createTerrain(data, proj) {
         uv[k * 2] = i / (nx - 1);
         uv[k * 2 + 1] = 1 - j / (ny - 1);
       }
-    const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
-    let n = 0;
-    for (let j = 0; j < ny - 1; j++)
-      for (let i = 0; i < nx - 1; i++) {
-        const a = j * nx + i, b = (j + 1) * nx + i, c = (j + 1) * nx + i + 1, d = j * nx + i + 1;
-        idx[n++] = a; idx[n++] = b; idx[n++] = d;
-        idx[n++] = b; idx[n++] = c; idx[n++] = d;
-      }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeVertexNormals();
+    const covered = holes.map(detailCells);
+    const geo = gridGeometry(pos, uv, nx, ny, H, tolerance, (i, j) => covered.some((c) => i >= c.i0 && i < c.i1 && j >= c.j0 && j < c.j1));
 
     const mat = new THREE.MeshStandardMaterial({ map: groundTexture, roughness: 0.95, metalness: 0 });
     const mesh = new THREE.Mesh(geo, mat);
@@ -435,9 +444,8 @@ export function createTerrain(data, proj) {
    * Malha de detalhe: o mesmo relevo (mesmos vértices) recortado no retângulo `rect`, com uma
    * textura de alta resolução por cima (polygonOffset evita briga de profundidade com a base).
    */
-  function buildDetailMesh(rect, texture) {
-    const i0 = Math.max(0, Math.floor((rect.x0 - x0) / dx)), i1 = Math.min(nx - 1, Math.ceil((rect.x0 + rect.width - x0) / dx));
-    const j0 = Math.max(0, Math.floor((rect.z0 - z0) / dz)), j1 = Math.min(ny - 1, Math.ceil((rect.z0 + rect.depth - z0) / dz));
+  function buildDetailMesh(rect, texture, { tolerance = 0 } = {}) {
+    const { i0, i1, j0, j1 } = detailCells(rect);
     const cw = i1 - i0 + 1, chh = j1 - j0 + 1;
     const pos = new Float32Array(cw * chh * 3), uv = new Float32Array(cw * chh * 2);
     for (let j = j0; j <= j1; j++)
@@ -448,19 +456,7 @@ export function createTerrain(data, proj) {
         uv[k * 2] = (x - rect.x0) / rect.width;
         uv[k * 2 + 1] = 1 - (z - rect.z0) / rect.depth;
       }
-    const idx = new Uint32Array((cw - 1) * (chh - 1) * 6);
-    let n = 0;
-    for (let j = 0; j < chh - 1; j++)
-      for (let i = 0; i < cw - 1; i++) {
-        const a = j * cw + i, b = (j + 1) * cw + i, c = (j + 1) * cw + i + 1, d = j * cw + i + 1;
-        idx[n++] = a; idx[n++] = b; idx[n++] = d;
-        idx[n++] = b; idx[n++] = c; idx[n++] = d;
-      }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeVertexNormals();
+    const geo = gridGeometry(pos, uv, cw, chh, (i, j) => H(i0 + i, j0 + j), tolerance);
     texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     mesh.receiveShadow = true;

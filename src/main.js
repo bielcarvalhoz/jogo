@@ -9,8 +9,8 @@
 //   shared/    utilitários puros (geometria, aleatoriedade, texturas)
 // Regras e responsabilidades: docs/ARQUITETURA.md
 import { createGame, detectQuality, debugOptions, setupVisualStyle, createTour, createTraining, partitionStaticInstances, createDynamicProps, createRagdolls, bindLocomotionAudio } from './core/index.js';
-import { loadMapData, buildMap } from './map/index.js';
-import { loadCampusData, createCampusPlugin } from './campus/index.js';
+import { loadMapData, buildMap, tileStaticMeshes } from './map/index.js';
+import { loadCampusData, loadCampusModels, createCampusPlugin } from './campus/index.js';
 import { createPlayerModule } from './player/index.js';
 import { createPaintballModule, loadWeaponModels, createWeaponPickups, createAmmoPickups } from './gameplay/paintball/index.js';
 import { createCombatModule } from './gameplay/combat/index.js';
@@ -26,6 +26,7 @@ async function main() {
   await loading.status('Baixando dados do OpenStreetMap e relevo...', 3);
   const base = import.meta.env.BASE_URL;
   const downloadOptions = { beforeParse: frontMenu.introFinished };
+  const campusModels = loadCampusModels(base);   // em paralelo; só é usado ao montar o campus
   const [mapData, campusGeo] = await Promise.all([loadMapData(base, downloadOptions), loadCampusData(base, downloadOptions)]);
   // Keep WebGL/PMREM, terrain generation and texture painting out of the intro.
   // This also protects the opening if a future loader returns cached objects.
@@ -34,11 +35,12 @@ async function main() {
   const game = createGame({ quality: detectQuality(frontMenu.settings), settings: frontMenu.settings, audio: frontMenu.audio, debug, status: loading.status, container: document.getElementById('app') });
   game.characters = frontMenu.characters;
 
-  const campus = createCampusPlugin(game, campusGeo);
+  const campus = createCampusPlugin(game, campusGeo, undefined, campusModels);
   game.map = await buildMap(game, { data: mapData, plugins: [campus] });
   game.campus = campus;
   await loading.status('Preparando a navegação...', 88);
   game.instanceStats = partitionStaticInstances(game.engine.scene);
+  game.tileStats = tileStaticMeshes(game.engine.scene);
   game.training = createTraining(game);
   await loading.status('Preparando caixas e física Rapier...', 89);
   game.dynamicProps = await createDynamicProps(game);

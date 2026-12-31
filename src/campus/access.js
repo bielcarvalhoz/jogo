@@ -86,7 +86,11 @@ export function buildBlueForecourt(b, info, e, {terrain,quality='high'}) {
   const yaw=Math.atan2(-e.dz,e.dx),door=at(0,.15),canopy=at(0,1.9);
   box('#294952',door[0],entry+1.5,door[1],5.2,3,.18,yaw);
   for(const u of [-2.6,0,2.6]){const p=at(u,.27);box('#9ca3a2',p[0],entry+1.5,p[1],.08,3,.12,yaw);}
-  box('#596063',canopy[0],entry+3.3,canopy[1],width-.8,.26,3.8,yaw);
+  // marquise marrom de frente curva, com nervuras (foto de jan/2024)
+  const cw=width/2-.4,front=(u)=>3.1+1.5*(1-(u/cw)**2),curve=[at(-cw,.05),at(cw,.05)];
+  for(let k=0;k<=14;k++){const u=cw-2*cw*k/14;curve.push(at(u,front(u)));}
+  slab('#6e4f47',curve,entry+3.45,entry+3.12,false);
+  for(let k=0;k<=22;k++){const u=-cw+2*cw*k/22,v=front(u),p=at(u,v/2);box('#8a675d',p[0],entry+3.5,p[1],.1,.1,v,yaw);}
   for(const u of [-width/2+1,width/2-1]){const p=at(u,3.1);box('#b67c73',p[0],entry+1.5,p[1],.28,3.0,.28,yaw);}
   const [fx,fz]=at(0,centerV),fy=bottom+.20;
   const edge=new THREE.TorusGeometry(radius,.17,8,48);edge.rotateX(Math.PI/2);edge.translate(fx,fy+.13,fz);add('#ddd4bf',edge);
@@ -105,7 +109,7 @@ export function buildRedRubyBridge(specs,{terrain,world}) {
   const pair=pairedEntrances(red?.b,ruby?.b,world.roads);
   if(!pair)return null;
   const A=assembly('passarela-vermelho-rubi',terrain),{box,rail,H}=A;
-  const a=pair.red,b=pair.ruby,ux=(b.x-a.x)/pair.length,uz=(b.z-a.z)/pair.length,yaw=Math.atan2(-uz,ux);
+  const {red:a,ruby:b}=pair.bridge,ux=(b.x-a.x)/pair.length,uz=(b.z-a.z)/pair.length,yaw=Math.atan2(-uz,ux);
   const x=(a.x+b.x)/2,z=(a.z+b.z)/2,width=3.5;
   let streetMax=-Infinity;for(let s=0;s<=pair.length;s+=1)streetMax=Math.max(streetMax,H(a.x+ux*s,a.z+uz*s));
   const floor=Math.max(red.info.gMin+6.8,ruby.info.gMin+6.8,streetMax+6);
@@ -137,6 +141,8 @@ export function buildCampusFoundations(C,specs,{terrain}) {
         const a=[edge.ax+edge.dx*edge.L*k/segments,edge.az+edge.dz*edge.L*k/segments],c=[edge.ax+edge.dx*edge.L*(k+1)/segments,edge.az+edge.dz*edge.L*(k+1)/segments];
         const ring=[a,c,[c[0]+edge.nx*1.15,c[1]+edge.nz*1.15],[a[0]+edge.nx*1.15,a[1]+edge.nz*1.15]];
         if(ring.slice(2).some(p=>C.RI.clearance(...p).d<.5||!C.inRegion(...p,.1)||C.insideSolid(...p,.02)))continue;
+        // (a parede do prédio modelado desce até o chão com as janelas do andar de baixo: sapata só no raso)
+        if(b.modelo&&info.gMin-Math.min(...ring.map(p=>H(...p)))>.9)continue;
         slab('#999a91',ring,info.gMin+.08,Math.min(...ring.map(p=>H(...p)),info.gMin)-.18);
         A.exclusions.push({rings:[ring]});
       }

@@ -67,8 +67,39 @@ export function createFoliageCloud(count = 64) {
   return geometry;
 }
 
-export function createFoliageMaterial() {
-  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaMap: foliageTexture(), alphaTest: 0.4, side: THREE.DoubleSide, toneMapped: false });
+/**
+ * Copa cheia para as árvores do campus: miolo fechado e irregular, que aparece de qualquer ângulo
+ * (de cima inclusive), com folhas soltas em volta. A cor dos vértices escurece por dentro e por baixo.
+ */
+export function createCanopyCrown(cards = 40, detail = 1) {
+  const rnd = mulberry32(911), positions = [], normals = [], uvs = [], colors = [];
+  const p = new THREE.Vector3(), radial = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const lobes = Array.from({ length: 7 }, (_, i) => new THREE.Vector3().setFromSphericalCoords(1, .55 + rnd() * .75, i * 2.4 + rnd()));
+  const lump = (d) => .70 + .24 * Math.max(...lobes.map((l) => Math.max(0, l.dot(d)) ** 5));
+  const push = (v, n, u, w, shade) => { positions.push(v.x, v.y, v.z); normals.push(n.x, n.y, n.z); uvs.push(u, w); colors.push(shade, shade, shade); };
+  const core = new THREE.IcosahedronGeometry(1, detail).attributes.position;
+  for (let i = 0; i < core.count; i++) {
+    radial.fromBufferAttribute(core, i).normalize();
+    push(p.copy(radial).multiplyScalar(lump(radial)), radial, 9, 9,   // (uv 9: miolo opaco, ver createFoliageMaterial)
+      .62 + .22 * (radial.y + 1) / 2);
+  }
+  for (let i = 0; i < cards; i++) {
+    const y = 1 - (i + .5) / cards * 1.75, a = i * 2.39996 + rnd() * .5, r = Math.sqrt(Math.max(0, 1 - y * y));
+    radial.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    const reach = lump(radial) + .02 + rnd() * .14, size = .30 + rnd() * .12;
+    // inclinada em qualquer direção: nenhuma vista pega todas as folhas de perfil
+    q.setFromEuler(e.set((rnd() - .5) * 2.4, rnd() * Math.PI, rnd() * Math.PI));
+    const shade = .74 + .34 * (y + 1) / 2 + rnd() * .1, corner = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
+    for (const [cx, cy, u, w] of corner) push(p.set(cx * size, cy * size, 0).applyQuaternion(q).addScaledVector(radial, reach), radial, u, w, shade);
+  }
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, list, n] of [['position', positions, 3], ['normal', normals, 3], ['uv', uvs, 2], ['color', colors, 3]]) geometry.setAttribute(name, new THREE.Float32BufferAttribute(list, n));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export function createFoliageMaterial({ vertexColors = false } = {}) {
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors, alphaMap: foliageTexture(), alphaTest: 0.4, side: THREE.DoubleSide, toneMapped: false });
   leafMaterials.add(material);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.natureTime = time;
@@ -91,7 +122,7 @@ export function createFoliageMaterial() {
     shader.fragmentShader = 'varying vec3 vLeafNormal; varying vec2 vLeafUv;\n' + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
       #ifdef USE_ALPHAMAP
-        diffuseColor.a *= texture2D(alphaMap, vLeafUv).g;
+        diffuseColor.a *= vLeafUv.x > 4. ? 1. : texture2D(alphaMap, vLeafUv).g;
       #endif`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float leafLight = smoothstep(-.35, .95, dot(normalize(vLeafNormal), normalize(vec3(-.45, .8, -.3))));
@@ -99,7 +130,7 @@ export function createFoliageMaterial() {
       outgoingLight = mix(diffuseColor.rgb * vec3(.40, .46, .43), diffuseColor.rgb * vec3(1.18, 1.11, .88), leafLight);
       #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'cidade-folio-leaves-v2';
+  material.customProgramCacheKey = () => 'cidade-folio-leaves-v3';
   material.userData.natureTime = time;
   return material;
 }
