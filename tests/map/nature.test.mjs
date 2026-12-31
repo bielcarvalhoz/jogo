@@ -20,7 +20,11 @@ test('leaf crowns have open card topology, finite unit normals and bounded insta
     assert.ok(mesh.boundingSphere.radius > 0);
     assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
   }
-  assert.equal(trees.getObjectByName('copas').geometry.attributes.position.count, 32 * 4);
+  // copa do campus: miolo fechado (visto também de cima) e folhas soltas, com versão leve para longe
+  const crown = trees.getObjectByName('copas').geometry.attributes;
+  assert.equal(crown.position.count, 80 * 3 + 32 * 6);
+  const core = Array.from({ length: 80 * 3 }, (_, i) => Math.hypot(crown.position.getX(i), crown.position.getY(i), crown.position.getZ(i)));
+  assert.ok(core.every((r) => r > .65 && r < 1) && crown.uv.getX(0) > 4 && crown.uv.getX(80 * 3) <= 1);
   assert.equal(trees.getObjectByName('copas').castShadow, false);
   const background = makeTreeMeshes([{ x: 0, z: 0, s: 1, r: 0, v: 0.5 }], { heightAt: () => 0 });
   const backgroundTriangles = background.children.reduce((total, mesh) => total + mesh.geometry.index.count / 3, 0);
@@ -100,14 +104,13 @@ test('enabled surrounding vegetation renders half its mapped tree population', (
   assert.equal(result.root.children.filter(m=>m.name==='copas').reduce((n,m)=>n+m.count,0),50);
 });
 
-test('tree batches share soil assets, query pavement once and retain conservative culling bounds', () => {
+test('tree batches draw all soil beds at once, query pavement once and retain conservative culling bounds', () => {
   const source = Array.from({length:256}, (_,i)=>({x:i*2,z:0,s:1,r:0,v:.5,sidewalk:true}));
   let pavementQueries=0;
   const root=makeTreeMeshes(source,{heightAt:()=>0},{detail:true,quality:'med',sidewalkHeightAt:()=>{pavementQueries++;return 3;}});
   assert.equal(pavementQueries,source.length);
   const soils=root.children.filter(m=>m.name==='canteiros-quadrados-arvores');
-  assert.ok(soils.length>1);
+  assert.equal(soils.length,1); assert.equal(soils[0].count,source.length);
   for(const mesh of root.children){assert.equal(mesh.userData.spatiallyPartitioned,true);assert.ok(mesh.boundingSphere.radius>0);}
-  for(const mesh of soils){assert.equal(mesh.geometry,soils[0].geometry);assert.equal(mesh.material,soils[0].material);}
   assert.equal(root.children.filter(m=>m.name==='copas').reduce((n,m)=>n+m.count,0),source.length);
 });

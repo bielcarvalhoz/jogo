@@ -19,13 +19,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'data', 'campus-cidade-de-deus.geojson');
 const plan = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/campus/planta-oficial.json'), 'utf8'));
 const arvores = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/campus/arvores-satelite.json'), 'utf8')).arvores;
+const modelos = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/campus/modelos.json'), 'utf8'));   // gerado por scripts/blender/gerar.py
 const convivencia = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/campus/convivencia.json'), 'utf8'));
 const controle = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/campus/controle-altimetrico.json'), 'utf8'));
+
+const r7 = (v) => Math.round(v * 1e7) / 1e7;
+// metros locais do jogo (x = leste, z = sul) -> lon/lat
+const LON0 = -46.76998255, LAT0 = -23.5475152, RAD = 6378137 * Math.PI / 180, KX = RAD * Math.cos(LAT0 * Math.PI / 180);
+const unlocal = ([x, z]) => [r7(LON0 + x / KX), r7(LAT0 - z / RAD)];
+const latlon = (x, z) => unlocal([x, z]).reverse();
+const local = (pts) => pts.map(([x, z]) => latlon(x, z));
 
 const RED = '#c8102e';
 const M_LAT = 110574;
 const mLon = (lat) => 111320 * Math.cos((lat * Math.PI) / 180);
-const r7 = (v) => Math.round(v * 1e7) / 1e7;
 const ll = ([lat, lon]) => [r7(lon), r7(lat)];
 const ringLL = (pts) => { const r = pts.map(ll); r.push(r[0]); return r; };
 const rect = ([lat, lon], length, width, angle = 0) => {
@@ -71,8 +78,9 @@ B('b4', { name: 'Estacionamento Coberto II', num: 10, levels: 2, height: 8, styl
 B('b38', { name: 'Prédio Hangar — Heliponto', num: 11, levels: 2, height: 8, wall: '#eef0f2', roof: '#e8d27a', windows: '#2b3f55', roofText: '131.675 MHz' });
 B('b60', { levels: 2, height: 7, wall: '#eef0f2', roof: '#d9dbdc', windows: '#2b3f55' });
 B('b21', { name: 'Prédio Amarelo', num: 13, levels: 4, height: 15, wall: '#f2e3a0', roof: '#e9e9e6', windows: '#3c4a58', towerBox: { at: 0.06 } });
-for (const id of ['b28', 'b52', 'b56']) B(id, { name: id === 'b28' ? 'Prédio Terceiros' : null, num: id === 'b28' ? 17 : null, levels: 3, height: 11, wall: '#efefed', roof: '#d6d8d9', windows: '#2b3f55' });
-for (const id of ['b31', 'b53', 'b61']) B(id, { name: id === 'b31' ? 'Museu Histórico Bradesco' : null, num: id === 'b31' ? 18 : null, levels: 2, height: 8, style: 'school', wall: '#f2e8d5', roof: '#c25a2f', roofShape: 'hip', windows: '#3a3226' });
+for (const id of ['b28', 'b52']) B(id, { name: id === 'b28' ? 'Prédio Terceiros' : null, num: id === 'b28' ? 17 : null, levels: 3, height: 11, wall: '#efefed', roof: '#d6d8d9', windows: '#2b3f55' });
+// (b53, b56 e b61 da planta não aparecem no Earth de 05/2024: só árvores e caminhos)
+B('b31', { name: 'Museu Histórico Bradesco', num: 18, levels: 2, height: 8, style: 'school', wall: '#c9563b', roof: '#c25a2f', roofShape: 'hip', windows: '#3a3226' });
 B('b17', {
   name: 'Prédio Azul', num: 19, levels: 2, height: 8, wall: '#e9dcd2', roof: '#c9cdd2', windows: '#2f6db5',
   volumes: [{ from: 0.06, to: 0.94, w: 0.9, height: 37, wall: '#eef2f6', windows: '#3c78c8', roof: '#c9cdd2' }],
@@ -98,8 +106,11 @@ B('b47', { levels: 1, height: 5, style: 'school', wall: '#f3efe6', roof: '#c9622
 B('b14', { name: 'Fundação Bradesco — Prédio Adm.', num: 31, levels: 8, height: 29, wall: '#f0f0ee', roof: '#cfd2d4', windows: '#2b3f55' });
 B('b13', { name: 'Fundação Bradesco — Ensino Médio', num: 32, levels: 4, height: 15, style: 'school', wall: '#f2f1ee', roof: '#d4d6d6', windows: '#33475b' });
 B('b30', { levels: 2, height: 8, wall: '#f1f1ef', roof: '#e0e1e1', windows: '#2b3f55' });
-B('b40', { levels: 2, height: 7, wall: '#efefec', roof: '#d8d9da', windows: '#2b3f55' });
-for (const id of ['b41', 'b50', 'b51']) B(id, { levels: 2, height: 7, wall: '#f1f1ef', roof: '#d9dadb', windows: '#2b3f55' });
+B('b40', { levels: 1, height: 3.4, wall: '#c9c6bc', roof: '#b9b4a8', windows: '#4a4f52' });   // laje de estacionamento, baixa
+// galpão branco em L ao sul da Unid. I (medido no Earth)
+poly({ kind: 'building', source: SRC_SAT, planId: 'galpao', levels: 1, height: 7, wall: '#f0f1ef', roof: '#f1f2ef', windows: '#5a656c' }, ringLL(local([[387.5, -46.8], [402.6, -53.8], [415.6, -39.1], [422.7, -25.2], [402.7, -15.8]])));
+// (casinhas de telha na borda da Rua Venceslau Brás, no Earth)
+for (const id of ['b41', 'b50', 'b51']) B(id, { levels: 1, height: 4.6, style: 'school', wall: '#efe6d6', roof: '#c9602f', roofShape: 'hip', windows: '#3a3226' });
 B('b62', { levels: 1, height: 4, wall: '#f2ece0', roof: '#c25a2f', roofShape: 'hip', windows: '#3a3226' });
 B('b58', { levels: 1, height: 4, wall: '#f2f2ef', roof: '#d9dadb', windows: '#2b3f55' });
 
@@ -113,10 +124,11 @@ M('m1', { name: 'Espaço Saúde CdD — Clínica', num: 37 });
 // ---------------------------------------------------------------- estruturas medidas no satélite
 poly({ kind: 'helideck', source: SRC_SAT, height: 4.5 }, ringLL([[-23.5483252, -46.7693058], [-23.5481211, -46.7688739], [-23.5482244, -46.7686459], [-23.5485072, -46.7685843], [-23.54864, -46.7689544], [-23.5485834, -46.769236]]));
 poly({ kind: 'canopy', source: SRC_SAT, name: 'Cobertura tensionada', height: 4.2 }, rect([-23.5493284, -46.7709392], 49, 11.5, -2));
-point({ kind: 'totem', source: SRC_SAT, height: 26, radius: 1.1 }, [-23.5489104, -46.7739245]);
-point({ kind: 'dish', source: SRC_SAT, diameter: 8 }, [-23.5487703, -46.7738843]);
-point({ kind: 'silo', source: SRC_SAT, height: 9, radius: 1.6 }, [-23.5482465, -46.7731333]);
-point({ kind: 'silo', source: SRC_SAT, height: 9, radius: 1.6 }, [-23.5482859, -46.7730957]);
+// Coluna, prato e silos triangulados em duas vistas oblíquas do Earth (12/2026): estavam 12 a 28 m fora do lugar
+point({ kind: 'totem', source: SRC_SAT, height: 41, radius: 2.4, modelo: 'coluna' }, latlon(-388, 178.5));
+point({ kind: 'dish', source: SRC_SAT, diameter: 8 }, latlon(-388.5, 139.5));
+point({ kind: 'silo', source: SRC_SAT, height: 16, radius: 2.2, modelo: 'silos' }, latlon(-294.3, 66.4));
+point({ kind: 'silo', source: SRC_SAT, height: 8, radius: 1.5, modelo: 'silos' }, latlon(-299.2, 69.6));
 point({ kind: 'playground', source: SRC_SAT }, [-23.5480252, -46.7704779]);
 
 // ---------------------------------------------------------------- áreas
@@ -136,9 +148,18 @@ for (const g of plan.gramados) {
   }
   poly({ kind: 'lawn', source: SRC_PLAN }, g);
 }
+// pisos e a piscina redonda ao lado do Ginásio, medidos nas vistas do Earth (05/2024)
+const circulo = (x, z, r, n = 28) => Array.from({ length: n }, (_, i) => [x + Math.cos(i * 2 * Math.PI / n) * r, z + Math.sin(i * 2 * Math.PI / n) * r]);
+const piso = (color, pts) => poly({ kind: 'paving', source: SRC_SAT, color }, ringLL(local(pts)));
+piso('#a9573a', circulo(37.6, -202.7, 8.6)); poly({ kind: 'pool', source: SRC_SAT }, ringLL(local(circulo(37.6, -202.7, 4.7))));
+piso('#bdb29b', [[-204.9, -184.3], [-187.5, -146], [-196, -139], [-207.2, -128.6], [-216.6, -140.9], [-207.5, -171]]);   // largo da Agência
+piso('#a8906c', [[461.8, -155.8], [476.1, -179.8], [493.4, -200], [522, -183.8], [516.5, -178.4], [506.8, -168.5], [517.8, -156.5], [502.1, -134.5], [484.7, -137.4]]);   // pátio entre Adm. e Ensino Médio
+piso('#a99c84', [[349.7, -63.9], [353.4, -72.7], [368, -61.3], [390.4, -17.5], [382.3, -14.4], [364.6, -24.9], [359.6, -44.9]]);   // pátios a oeste da Unid. I
 const park = (name, pts, extra = {}) => poly({ kind: 'parking', source: SRC_SAT, name, ...extra }, ringLL(pts));
-park('Estacionamento', [[-23.5494047, -46.7740345], [-23.5495448, -46.7729965], [-23.5499603, -46.772975], [-23.5499013, -46.7740345]]);
-park('Estacionamento', [[-23.549385, -46.7745548], [-23.549385, -46.7740774], [-23.5502185, -46.7740774], [-23.5502185, -46.7745548]]);
+// Lotes ao sul da Coluna: contorno do asfalto medido na vista de topo do Earth. (aberto: pátio de asfalto
+// único; as vias que correm por dentro viram corredor entre as vagas, sem guia, calçada nem faixa central)
+park('Estacionamento', local([[-415, 212], [-409, 213.6], [-385, 213.8], [-352, 219.5], [-331, 229.5], [-318, 242], [-304, 262], [-303.5, 275], [-317, 281.5], [-336, 272], [-356, 256.5], [-380, 249.4], [-405, 250.4], [-414, 246], [-417, 232], [-417, 217]]), { aberto: true });
+park('Estacionamento', local([[-453, 206], [-432, 207], [-423, 216], [-421.5, 250.5], [-462, 272], [-467.5, 270]]), { aberto: true, cor: 'laranja' });
 // (o estacionamento do Balança é o marco 'estacionamento', com as vagas medidas)
 // Estacionamento logo depois da Portaria Wenceslau Brás: as vagas acompanham a Rua Venceslau Brás
 // (vista de topo do Google Earth), da cerca a leste da boca até o fim do pátio. O retângulo em
@@ -149,10 +170,13 @@ park('Estacionamento', [[-23.549385, -46.7745548], [-23.549385, -46.7740774], [-
 // Dois lotes: o da FRENTE, entre o gramado e a via interna, e o de TRÁS, do outro lado dela. Essa
 // divisão é o que faz as vagas chegarem perto da rua — as vagas nascem ao lado de corredores, e o
 // lote da frente, sem nenhuma via dentro, ganha o corredor sintético de campus.js.
-park('Estacionamento', [[-23.5498938, -46.7710341], [-23.5496507, -46.7700090], [-23.5494794, -46.7700587], [-23.5497322, -46.7710810]], { palms: 'sul', palmsOffset: -2.6 });
-park('Estacionamento', [[-23.5497322, -46.7710810], [-23.5494139, -46.7697937], [-23.5489771, -46.7699205], [-23.5492955, -46.7712078]]);
+park('Estacionamento', [[-23.5498938, -46.7710341], [-23.5496507, -46.7700090], [-23.5494794, -46.7700587], [-23.5497322, -46.7710810]], { palms: 'sul', palmsOffset: -2.6, aberto: true, cor: 'laranja' });
+park('Estacionamento', [[-23.5497322, -46.7710810], [-23.5494139, -46.7697937], [-23.5489771, -46.7699205], [-23.5492955, -46.7712078]], { aberto: true, cor: 'laranja' });
 poly({ kind: 'lawn', source: SRC_SAT }, ringLL([[-23.5499483, -46.7710385], [-23.5496999, -46.7699846], [-23.5496466, -46.7700001], [-23.5498985, -46.7710530]]));
-for (const [id, n] of [['b43', 14], ['b42', 15], ['b18', 16]]) poly({ kind: 'parking', source: SRC_PLAN, slab: true, name: `Estacionamento ${n} (antigo Prédio Branco)`, num: n }, plan.predios[id]);
+// Antigo Prédio Branco: hoje é uma laje curva de concreto só, com três lotes em cima (vista de topo do Earth).
+// A planta oficial ainda trazia o contorno em H dos blocos demolidos.
+poly({ kind: 'parking', source: SRC_SAT, slab: true, aberto: true, semVagas: true, cor: 'laranja' }, ringLL(local([[108.5, 27], [125, 19.2], [149.2, 15.2], [170, 17.5], [189.1, 24.4], [201.2, 32.2], [220.3, 42.6], [234.2, 54.7], [238.5, 65.1], [229, 79.9], [215.1, 70.3], [192.6, 57.3], [175.2, 47.8], [157.9, 42.6], [140.6, 40.9], [121.5, 50.4], [111.1, 32.2]])));
+for (const [n, pts] of [[14, [[113.2, 27], [131.9, 18.7], [141.4, 38.3], [120.6, 46.9]]], [15, [[150.1, 17.5], [176.1, 19.7], [173.5, 43.5], [147.9, 39.5]]], [16, [[181.3, 23.5], [232.4, 56.5], [222, 72.1], [177, 45.2]]]]) poly({ kind: 'parking', source: SRC_SAT, slab: true, cor: 'laranja', name: `Estacionamento ${n} (antigo Prédio Branco)`, num: n }, ringLL(local(pts)));
 poly({ kind: 'parking', source: SRC_PLAN, name: 'Estacionamento Coberto', underPergola: true }, plan.predios.b15);
 
 // Parque dos Macacos (mata do miolo) — área onde aparecem os macacos
@@ -194,7 +218,7 @@ line({ kind: 'walkway', id: 'passarela-agencia', from: 'escadaria-mata', source:
 // meia largura]; saida = vão dos fundos para o campus (e a faixa de pedestres); piso [s0, s1];
 // rua = calçada da rua em frente [s0, s1, largura]. Cobertura medida no Earth (30 m) e no Street View de jun/2023.
 point({ kind: 'landmark', type: 'portaria-pedestres', gate: 6, name: 'Portaria Bussocaba (pedestres)', heading: 72, cobertura: [10.9, 5.4], portal: [6.9, 9.5],
-  escada: [6.5, 5], espelhos: 6, catracas: 3.6, quantidade: 3, guarita: [-2.9, -1.2, 1.5], saida: [-.6, 2.2], piso: [-3.3, 10.8], rua: [-14, 24, 5.2], source: SRC_FIELD }, [-23.5474332, -46.7737173]);
+  escada: [6.5, 5], espelhos: 6, catracas: 3.6, quantidade: 3, guarita: [-2.9, -1.2, 1.5], saida: [-.6, 2.2], piso: [-3.3, 10.8], rua: [-14, 24, 5.2], arvores: [[-9.5, -3.6, .7], [3.6, -3.6, .95], [13.4, -3.4, .85]], source: SRC_FIELD }, [-23.5474332, -46.7737173]);
 // Estacionamento do Balança: pátio de asfalto único com as vagas como no local. Ponto = origem na fachada
 // do Balança; rumo da fachada 69,1°. Em metros: u ao longo da fachada, v da fachada para o muro.
 // partes = polígonos CONVEXOS do asfalto. fileiras: u = 1ª divisória (no fundo da vaga), passo entre
@@ -314,14 +338,14 @@ point({ kind: 'landmark', type: 'portaria', gate: 10, name: 'Portaria Bussocaba'
 // campus (norte); v = null é "no meio-fio da rua".
 point({ kind: 'landmark', type: 'portaria', id: 'wenceslau', gate: 8, name: 'Portaria Wenceslau Brás',
   heading: 75, length: 23, depth: 11, entrada: 'way/826235184', pistaUnica: true, larguraEntrada: 12,
-  lajes: [[0, 23]], testeira: [2.6, 22.4], marcaFim: .4,
+  lajes: [[-2.4, 23]], testeira: [-2.45, 23.2], marcaFim: .53,
   // dois pórticos inteiros: pernas vermelhas do chão até acima da laje, abrindo 1,9 m para fora, e
   // a viga que as une por cima — um em cada ponta da boca, fora do leito das pistas
   porticos: [{ s: 1.5, abertura: .85, largura: 1.5, espessura: .52, altura: 2.2, viga: .72 },
     { s: 23.3, abertura: .85, largura: 1.5, espessura: .52, altura: 2.2, viga: .72 }],
   // pilar-letreiro vermelho rente à recepção e as colunas brancas da laje, sempre nas divisórias
   torre: [5, 2.6, 3.8, -2.2], torreEspessura: 1.3,
-  colunas: [[14.15, -4.6], [14.15, 4.6], [18.15, -4.6], [18.15, 4.6]],
+  colunas: [[18.15, -4.6], [18.15, 4.6]],
   // recepção sob a ponta oeste (pé-direito baixo, vitrine para a rua, platibanda vermelha por cima)
   // e a passagem de pedestres com catraca entre ela e a boca dos carros, com a cabine do vigilante
   recepcao: [.4, 6.2], recepcaoFundo: 9.4, recepcaoAltura: 4.1, recepcaoTopo: 4.85, vitrine: [.9, 5.7],
@@ -329,7 +353,9 @@ point({ kind: 'landmark', type: 'portaria', id: 'wenceslau', gate: 8, name: 'Por
   calcadaPedestre: [[6.3, 8.9, -14.4, -5.6]],
   // ---- boca: TRÊS faixas numa pista só, de oeste para leste — saída, entrada, entrada. Entre a
   // saída e a primeira entrada vão os cones; entre as duas entradas, o portão branco.
-  pistas: [[9.1, 16.05], [16.05, 23]], guarita: false, muro: [[23.4, 0]],
+  pistas: [[9.1, 16.05], [16.05, 23]], guarita: false, muro: [[23.4, 0], [24.4, -4.6], [44, -5.6]],
+  // jardim entre o muro branco e a rua, à direita da boca: mureta bege em curva e cerca viva atrás (Street View)
+  jardim: [[24.6, -5.4], [25.2, -8.6], [27.4, -10.6], [31, -11.4], [37, -11.6], [43, -11.6]],
   // eixo da pista da rua para dentro (entre os nós de ligação do OSM), passando no meio da boca
   eixoEntrada: [[12, -18], [14.2, -13], [15.7, -8], [16.05, -4], [16.05, 0], [16, 5], [15.3, 9], [13.6, 13], [11.4, 16]],
   cancelas: [[10.5, 13.8, true], [14.5, 17.8], [18.5, 21.8]], cancelaV: 2.6,
@@ -358,6 +384,21 @@ point({ kind: 'landmark', type: 'portaria', id: 'wenceslau', gate: 8, name: 'Por
   // ---- lado de dentro: pátio de asfalto da cobertura até a via interna do estacionamento
   patio: [1, 23],
   source: SRC_FIELD }, [-23.5498710, -46.7711878]);
+// Portaria Vila Yara (Portaria 9), na esquina da Rua Odete Fabri: viga vermelha e branca de 20 m sobre
+// a boca, dois pórticos vermelhos, recepção branca na esquina e muro marrom à direita. Tudo triangularizado
+// nas duas vistas do Street View de fev/2024. Sistema igual ao das outras: s ao longo da viga a partir da
+// recepção, v para DENTRO. `para` = sentido de dentro; `canto` = vértice do bairro (OSM) trocado pela
+// linha do muro (`limite`); blocos = [s0, s1, v0, v1, altura].
+point({ kind: 'landmark', type: 'portaria-vila-yara', gate: 9, name: 'Portaria Vila Yara', heading: 24.8, length: 20, depth: 1.1,
+  para: [-.91, -.42], canto: [348.6, -31.5], entrada: 'way/549773526', encontro: [300.8, -26.6],
+  boca: [2, 10], eixo: [[8.4, 18], [6.2, 10], [6, 0], [6.4, -7]], fundo: 23.5, fim: [6.6, 11.2],
+  limite: [[-.2, -10.2], [16.8, -2.6], [19.7, -10.7], [19.6, -19.2], [23.4, -26.6], [18.4, -40.5]], muroDe: 16.8,
+  marcaFim: .56, viga: [-.55, .55], porticos: [1.45, 14.6], pernas: [-1.5, 4.5],
+  recepcao: [-5.9, 0, -8.8, -4.9, 5], apoio: [-5, -.3, -2.8, 3, 4.4], vidro: [15.6, 20, 1.6, 6.4, 3],
+  ilhas: [{ s: [5, 6.7], v: [-7.8, 10] }, { s: [10, 13.4], v: [-7.7, 7.5] }],
+  cancelas: [[4.85, 2.2], [6.85, 9.85, true]], cancelaV: 3, portoes: [[5.85, 1.2, 4, 'v'], [10.4, .8, 4, 'v'], [15.1, .3, 1.6, 's']],
+  reduza: [[3.5, -1.6]], setas: [[3.5, -4.6, 1], [8.35, 4, -1]],
+  cercaAte: 38, arvores: [[1, -3.6, 1.7], [11.7, -3.4, 1.35], [11.7, 4.9, 1.5]], figueira: [343.6, -19.4, 2.3], source: SRC_FIELD }, [-23.5473571, -46.7668176]);
 // Beco com escada na ponta leste do Balança (do estacionamento à rua do Prata).
 point({ kind: 'landmark', type: 'beco', building: 'b8', toward: 'b6', end: 'leste', offset: 1.6, width: 2.6, source: SRC_FIELD }, [-23.5479607, -46.7738679]);
 // Entradas do Prata: -2 ao pé da torre da fachada norte; fundos do andar zero na fachada sul.
@@ -411,6 +452,17 @@ plato('rua-balanca-prata', 'Rua entre o Balança e o Prata', 741, [
 
 // ---------------------------------------------------------------- árvores
 add({ kind: 'trees', source: 'copas detectadas na imagem de satélite' }, { type: 'MultiPoint', coordinates: arvores.map(([lon, lat]) => [lon, lat]) });
+
+// ---------------------------------------------------------------- prédios modelados
+// Volumes medidos (scripts/blender/predios.py): a malha vem de public/models/campus/predios.glb.gz e estes
+// anéis, em metros do sistema local, servem à colisão, ao servidor e aos contornos. O topo é altitude do
+// Earth; a planta medida substitui a oficial, que é serrilhada, quando o prédio foi medido inteiro.
+for (const f of features) {
+  const p = f.properties, id = p.kind === 'helideck' ? 'heliponto' : p.kind === 'building' ? p.planId || (/Unid\. II$/.test(p.name || '') ? 'fund2' : null) : p.modelo, m = modelos[id];
+  if (!m) continue;
+  p.modelo = id; p.solidos = m.solidos; p.ajuste = controle.ajuste;
+  if (m.planta && f.geometry.type === 'Polygon') { f.geometry.coordinates = m.planta.map((r) => { const c = r.map(unlocal); return [...c, c[0]]; }); p.source = 'medido nas vistas 3D do Google Earth (12/2026)'; }
+}
 
 const fc = {
   type: 'FeatureCollection',

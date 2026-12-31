@@ -11,7 +11,7 @@ function toonGradient() {
   return t;
 }
 
-const COPY = ['map', 'color', 'vertexColors', 'transparent', 'opacity', 'side', 'alphaTest', 'depthWrite',
+const COPY = ['map', 'color', 'vertexColors', 'transparent', 'opacity', 'side', 'shadowSide', 'alphaTest', 'depthWrite',
   'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'emissive', 'emissiveMap', 'emissiveIntensity'];
 
 export function createStyler(scene, renderer, hemi) {

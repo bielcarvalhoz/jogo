@@ -13,7 +13,7 @@ import { reach } from './portaria.js';
 // fica a oeste da guarita) e o relato do usuário.
 // `s` = metros ao longo do muro a partir do eixo da porta (leste +); `v` = metros para DENTRO.
 
-const WALL = '#d4d1ca', WHITE = '#f4f3ef', JOINT = '#cfccc4', SOFFIT = '#d9d7d0', RED = '#c8102e', DARK = '#2a2f35', RAIL = '#e4e4df', HEDGE = '#3f7d3a', HEDGE_DARK = '#33682f', SOIL = '#5b4a39', CURB = '#cfc9bc', CONCRETE = '#c9c4b8', LAMP = '#1d1f22';
+const WALL = '#a89b83', WHITE = '#f4f3ef', JOINT = '#cfccc4', SOFFIT = '#d9d7d0', RED = '#c8102e', DARK = '#2a2f35', RAIL = '#e4e4df', HEDGE = '#3f7d3a', HEDGE_DARK = '#33682f', SOIL = '#5b4a39', CURB = '#cfc9bc', CONCRETE = '#c9c4b8', LAMP = '#1d1f22';
 const PAVING = 'pavement';
 /** calçada das vias internas acima do eixo (roads.js); calçada refeita da avenida acima do relevo do meio-fio;
  * largura da calçada da rua usada para o muro (computeWalls) e das calçadas internas (roads.js) */
@@ -64,6 +64,8 @@ export function prepareGoiabinha(mark, world, C) {
   for (let s = m0; s <= m1 + 1e-6; s += .5) G.muroLinha.push([s, lineAt(G.borda, s)]);
   G.muroLinha.push([m2, old(m2)]);
   (C.wallFills ||= []).push([...G.muroLinha.map(([s, v], i, all) => G.at(s, i && i < all.length - 1 ? v - .6 : v)), G.at(m2, 12), G.at(m0 - 6, 12)]);
+  // a calçada da avenida ali é refeita por esta portaria (buildGoiabinha)
+  for (let s = r0; s < r1 - 1e-6; s += 3) { const e = Math.min(r1, s + 3); (world.sidewalkVoids ||= []).push([G.at(s, lineAt(G.guia, s) - .3), G.at(e, lineAt(G.guia, e) - .3), G.at(e, lineAt(G.borda, e) + .4), G.at(s, lineAt(G.borda, s) + .4)]); }
   // a calçada da via interna não entra na planta da portaria
   const [c0, c1, depth] = G.cobertura;
   (world.sidewalkVoids ||= []).push([G.at(c0 - .15, -1), G.at(c1 + .15, -1), G.at(c1 + .15, depth + .15), G.at(c0 - .15, depth + .15)]);

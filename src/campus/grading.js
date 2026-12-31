@@ -1,5 +1,6 @@
 import { distToSegment, pointInPolygon } from '../shared/geo.js';
 import { referenceEntrance, pairedEntrances } from './reference.js';
+import { modelVolumes } from './models.js';
 import { landmarkPlatformLevels } from './landmarks.js';
 
 // Terraplenagem do campus (pista, prédios, acessos), aplicada depois da escavação da água
@@ -99,6 +100,8 @@ export function gradeCampusTerrain(world, terrain, campus) {
     if (b.structure === 'pergola') continue;
     report.platforms.push(terrain.prepareBuildingPlatform(b, { preserve, level: frontageLevels.get(b.planId || b.id) }));
     preserve.push({ rings: b.rings, roadCutAllowed: true });
+    // prédio medido: a altura sai dos topos levantados, seja qual for o nível em que ele assentou
+    if (b.solidos?.length) b.height = Math.max(...modelVolumes(terrain, b).map((v) => v.top)) - b.groundY;
   }
   report.aprons = [];
   for (const apron of campus.platformAprons || []) {

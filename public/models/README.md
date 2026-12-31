@@ -41,3 +41,8 @@ Uma faixa de cor é aplicada em parte do material no shader de cada arma,
 preservando as texturas e a maior parte das cores originais. A normalização,
 empunhadura e cor são ajustes em memória; os GLBs não são reexportados.
 Referências de dano e funcionamento: [docs/weapons.md](../../docs/weapons.md).
+
+## Prédios do campus
+
+`campus/predios.glb.gz` é gerado por `scripts/blender/gerar.py`, com geometria própria e cores nos
+vértices, sem textura nem imagem de terceiros. Não edite à mão: mude `scripts/blender/predios.py` e gere de novo.

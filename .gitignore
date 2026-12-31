@@ -4,3 +4,4 @@ artifacts/
 .env.local
 .env.*.local
 *.log
+__pycache__/

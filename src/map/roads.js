@@ -278,6 +278,9 @@ export function buildRoads(world, terrain, renderer) {
   return { root, bridgeHeightAt, streetAt, surfaceHeightAt, sidewalkHeightAt: sidewalks.heightAt, sidewalkStats: sidewalks.stats };
 }
 
+/** calçada das ruas públicas em volta do bairro: a mesma largura usada para o muro (computeWalls) */
+const BORDER_WALK = 2.2;
+
 function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
   const root = new THREE.Group();
   root.name = 'calcadas-cidade-de-deus';
@@ -288,7 +291,7 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
   const whitePos = [], whiteIdx = [], yellowPos = [], yellowIdx = [];
   const retainingPos = [], retainingIdx = [];
   const stats = { roads: 0, sidewalkArea: 0, curbMetres: 0, crossings: 0 };
-  const roadGround = (r, x, z) => terrain.roadHeightAt ? terrain.roadHeightAt(r, x, z) : terrain.heightAt(x, z);
+  const roadGround = (r, x, z) => r.internal && terrain.roadHeightAt ? terrain.roadHeightAt(r, x, z) : terrain.heightAt(x, z);
   const layout = new Map();
   const bounds = (polygon) => {
     const xs = polygon.map((p) => p[0]), zs = polygon.map((p) => p[1]);
@@ -360,11 +363,12 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
     }
     r.sidewalkCrossings = crossings;
   }
-  for (const r of roads.filter((r) => r.internal)) {
+  // (r.border: rua pública que encosta no bairro; só o trecho junto do muro ganha guia e calçada, surroundings.js)
+  for (const r of roads.filter((r) => r.internal || r.border)) {
     const frames = layout.get(r);
     if (frames.length < 2 || r.hidden) continue;
     stats.roads++;
-    const width = r.tags?.service === 'parking_aisle' ? 1.4 : 2.5, hw = r.w / 2;
+    const width = r.border ? BORDER_WALK : r.tags?.service === 'parking_aisle' ? 1.4 : 2.5, hw = r.w / 2;
     const lift = roadLifts.get(r), crossings = r.sidewalkCrossings || [];
     const crossingFrames = crossings.map((at) => frames.reduce((best, q) => Math.abs(q.distance - at) < Math.abs(best.distance - at) ? q : best, frames[0]));
     const sidewalkY = (x, z) => {
@@ -381,6 +385,7 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
       // r.sidewalkSide (+1 direita, -1 esquerda no sentido dos pontos; 2 = nenhum): calçada de um lado só
       if (r.sidewalkSide && side !== r.sidewalkSide) continue;
       const a = frames[i - 1], b = frames[i];
+      if (r.border && !r.border(a.x, a.z)) continue;
       const sidewalk = stripQuad(a, b, side * (hw + 0.2), side * (hw + width));
       for (const p of clipToRoads(sidewalk, r, true)) {
         addPolygon(p, sidewalkY, sidewalkPos, sidewalkIdx, sidewalkUv, null, true);
@@ -425,7 +430,7 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
         retainingIdx.push(k, k + 1, k + 2, k, k + 2, k + 3);
       }
     }
-    {
+    if (r.internal) {
       // Campus streets were all classified as service in OSM, losing their paint.
       for (let i = 1; i < frames.length; i++) for (const offset of [-0.13, 0.13]) {
         const a = frames[i - 1], b = frames[i];

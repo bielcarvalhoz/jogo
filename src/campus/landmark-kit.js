@@ -9,9 +9,22 @@ const FLOORS = {
   'asphalt-street': { flat: '#4a4c50', map: (r) => roadTexture(r, 'oneway', 3, { plain: true }), tile: [ROAD_TILE_M / 2, ROAD_TILE_M], units: -24 },   // ruas públicas, sem as marcas
   'asphalt-ground': { flat: '#4c4e52', map: (r) => roadTexture(r, 'oneway', 3, { plain: true, base: '#4c4e52' }), tile: [ROAD_TILE_M * 8, ROAD_TILE_M * 16], units: -24 },   // rua só pintada no relevo (ground.js): mesmo tom, grão largo
   pavement: { flat: '#a99d84', map: (r) => pavementTexture(r), tint: 0xe9dfc8, tile: [4, 4], units: -28 },                            // calçadas internas
+  paver: { flat: '#a9a59b', map: (r) => paverTexture(r), tile: [2.4, 2.4], units: -26 },                                                 // bloquete em espinha (via em frente ao CTI)
   paint: { flat: '#f1eee2', units: -40, factor: -2 },
   'paint-yellow': { flat: '#e7c347', units: -40, factor: -2 },                                                                                // faixas e setas
 };
+
+/** Bloquetes de concreto em pares cruzados, com junta escura (foto 360 em frente ao CTI). */
+function paverTexture(renderer) {
+  const N = 256, cell = N / 4, canvas = document.createElement('canvas'), g = canvas.getContext('2d'); canvas.width = canvas.height = N;
+  g.fillStyle = '#6f6c64'; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 2; k++) {
+    const t = 158 + ((i * 7 + j * 13 + k * 5) % 9) * 4; g.fillStyle = `rgb(${t}, ${t - 4}, ${t - 14})`;
+    if ((i + j) % 2) g.fillRect(i * cell + 2, j * cell + k * cell / 2 + 2, cell - 4, cell / 2 - 4); else g.fillRect(i * cell + k * cell / 2 + 2, j * cell + 2, cell / 2 - 4, cell - 4);
+  }
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() || 1);
+  return map;
+}
 
 // Peças simples para os marcos do campus (escadaria, locomotiva, acessos): tudo vira UMA malha
 // por cor, mais uma por textura de placa. Sem UV nas peças lisas; sombreamento chapado.
@@ -155,7 +168,7 @@ export function createKit(renderer) {
         tint.set(color);
         for (let i = 0; i < list.length; i += 3) { positions.push(list[i], list[i + 1], list[i + 2]); colors.push(tint.r, tint.g, tint.b); }
       }
-      if (positions.length) mesh(`${name}-pecas`, positions, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide }), colors).castShadow = true;
+      if (positions.length) mesh(`${name}-pecas`, positions, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide, shadowSide: THREE.BackSide }), colors).castShadow = true;
       for (const [key, { paint, size, lit, geometries }] of signs) {
         let map = null;
         if (typeof document !== 'undefined') {

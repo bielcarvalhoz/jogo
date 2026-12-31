@@ -63,7 +63,7 @@ export function prepareLeisure(C, world, proj, layout) {
   area('deck', [G.terraco.anel], C_SALMON);
   area('deck', [G.piscina.deck], '#dba27c');
   world.areas.push({ id: 'cdd/piscina', tags: {}, kind: 'pool', rings: [G.piscina.raias] }, { id: 'cdd/piscina', tags: {}, kind: 'pool', rings: [G.piscina.oeste, circle(G.piscina.ilha, 1.8, 14)] }, { id: 'cdd/piscina', tags: {}, kind: 'pool', rings: [G.piscina.leste] });
-  world.areas.push({ id: 'cdd/lago', tags: { name: 'Lago' }, kind: 'water', rings: [G.lago], color: '#2c5b56', waterColor: 0x4a9c8f, lake: true });
+  world.areas.push({ id: 'cdd/lago', tags: { name: 'Lago' }, kind: 'water', rings: [G.lago], color: '#3f5f38', waterColor: 0x5d8a4e, lake: true });
   // vestiários (três águas brancas) e clube (telhado palha) ao lado do campo
   C.buildings.push({ kind: 'building', leisure: 'vestiario', levels: 2, height: 6.2, wall: '#f2f2ee', roof: '#f3f3f0', roofShape: 'hip', windows: '#2b3f55', rings: [G.vestiario], referenceAccess: true },
     { kind: 'building', leisure: 'clube', levels: 1, height: 4.4, wall: '#f3f1ea', roof: C_TAN, windows: '#3a3226', rings: [G.clube], referenceAccess: true, deckRoof: true });
@@ -307,6 +307,11 @@ export function buildLeisure(C, { renderer, terrain }) {
       floor([toWorld(f, -ext, seg.side * k * ROW_DEPTH), toWorld(f, seg.L + ext, seg.side * k * ROW_DEPTH), toWorld(f, seg.L + ext, seg.side * (k + 1) * ROW_DEPTH), toWorld(f, -ext, seg.side * (k + 1) * ROW_DEPTH)], top);
       // corredor: degrau intermediário mais escuro
       for (const s of [seg.L * .25, seg.L * .75]) kit.box(C_AISLE, f, s, top - S.rise * .25, seg.side * (k + .22) * ROW_DEPTH, 1.3, S.rise * .5, ROW_DEPTH * .44);
+    }
+    // corredores com blocos escuros nas pontas dos degraus e corrimão verde (foto 360 da arquibancada, mar/2019)
+    for (const s of [seg.L * .25, seg.L * .75]) {
+      for (let k = 1; k < seg.rows; k += 1) kit.box('#2c2f31', f, s + .95, S.level + (k + 1) * S.rise + .12, seg.side * (k + .5) * ROW_DEPTH, .42, .24, ROW_DEPTH * .8);
+      for (let k = 1; k + 2 < seg.rows; k += 3) { const y = (q) => S.level + (q + 1) * S.rise, zz = (q) => seg.side * (q + .5) * ROW_DEPTH, a = [s, y(k) + .95, zz(k)], b = [s, y(k + 2) + .95, zz(k + 2)]; kit.tube(C_FENCE, f, a, b, .035, 5); for (const q of [k, k + 2]) kit.tube(C_FENCE, f, [s, y(q), zz(q)], [s, y(q) + .95, zz(q)], .035, 5); }
     }
     { const cuts = [0, seg.L * .25 - 1, seg.L * .25 + 1, seg.L * .75 - 1, seg.L * .75 + 1, seg.L];
       for (let c = 0; c < cuts.length; c += 2) { const a = toWorld(f, cuts[c], -seg.side * .2), b = toWorld(f, cuts[c + 1], -seg.side * .2);

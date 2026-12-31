@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createProjection, openRing, pointInPolygon, ringArea, distToSegment } from '../../src/shared/geo.js';
+import { referenceEntrance } from '../../src/campus/reference.js';
 import { createTerrain } from '../../src/map/terrain.js';
 import { parseWorld } from '../../src/map/world.js';
 import { correctCampusTerrain, gradeCampusTerrain } from '../../src/campus/grading.js';
@@ -139,8 +140,9 @@ test('every landmark floor is above the graded terrain and clear of trees', () =
   // Uma malha por piso texturizado/pintura (asfalto, calçada, tinta, vidro, marquise) e uma por
   // placa. Hoje: 9 de piso/material + 14 placas — locomotiva (4), placas da história (2), as duas
   // testeiras de portaria, o atlas de texto de pista e a marca do totem da Wenceslau, o símbolo das
-  // vagas, os degraus coloridos, o totem do Prata e a placa da Portaria Goiabinha.
-  assert.ok(built.stats.triangles > 5000 && built.stats.meshes <= 23);
+  // vagas, os degraus coloridos, o totem do Prata e a placa da Portaria Goiabinha. Mais o calçamento do CTI,
+  // o letreiro dele, o versículo do Prédio Cristo, o nome no vidro do UniBrad e as placas da Vila Yara (testeira, marca, rua e texto de pista).
+  assert.ok(built.stats.triangles > 5000 && built.stats.meshes <= 32, `${built.stats.meshes} malhas`);
 });
 
 test('alley cut separates a retaining block from the building end and its stair fits the gap', () => {
@@ -190,7 +192,7 @@ test('Balança sits at parking level with the alley stair up to the Prata street
     assert.ok(result.jump <= .24, `${name}: salto de ${result.jump.toFixed(2)} m`);
     assert.ok(Math.abs(result.end - top) < .05, `${name}: não chega à porta`);
   }
-  assert.deepEqual(built.entrances.map((entrance) => entrance.name).sort(), ['Prédio Balança', 'Prédio Prata']);
+  assert.deepEqual(built.entrances.map((entrance) => entrance.name).sort(), ['Museu Histórico Bradesco', 'Prédio Balança', 'Prédio CTI', 'Prédio Prata']);
   assert.ok(built.entrances.every((e) => Number.isFinite(e.x + e.z + e.yaw + e.frontage.clearance)));
 });
 
@@ -207,7 +209,7 @@ test('locomotive 801 uses the surveyed spot beside the CTI, heading ESE, clear o
   for (const [x, z] of [...loco.bed, ...loco.body]) {
     assert.ok(!C.insideSolid(x, z));
     const street = nearestStreet(world.roads, x, z, 30);
-    assert.ok(!street || street.d - street.road.w / 2 >= 2.5, 'leito fora das calçadas');
+    assert.ok(!street || street.d - street.road.w / 2 >= (street.road.hidden ? .3 : 2.5), 'leito fora das calçadas');   // (o calçamento do CTI não tem calçada)
   }
   assert.ok(Math.min(...cti.rings[0].map((p) => Math.hypot(p[0] - loco.x, p[1] - loco.z))) < 45, 'ao lado do CTI');
   assert.ok(built.solids.some((solid) => solid.kind === 'locomotiva-801'));
@@ -472,4 +474,40 @@ test('Balança lot is one open asphalt yard with the surveyed stalls, and the Ba
   // fachada do Balança reta e paralela ao pátio; calçada reta rente a ela
   const b8 = C.buildings.find((b) => b.planId === 'b8'), vs = b8.rings[0].map((p) => L.local(...p)[1]), top = Math.max(...vs);
   assert.ok(b8.rings[0].length <= 5 && vs.filter((v) => Math.abs(v - top) < .05).length >= 2 && Math.abs(top - L.calcada[2]) < .05, 'fachada serrilhada');
+});
+
+test('Portaria Vila Yara: beam over a two-lane mouth, corner reception clear of the lanes, walkable from street to campus', () => {
+  const L = actualLandmarks(), { C, world, built } = L, V = built.plan.vilaYara, [a, b] = V.boca;
+  assert.ok(V && V.lanes.length === 1 && V.lanes[0].cancelas.length === 2);
+  assert.ok(pointInPolygon(...V.at(6, 15), C.quarter) && !pointInPolygon(...V.at(6, -12), C.quarter), 'v aponta para dentro do campus');
+  const mouth = built.solids.filter((s) => ['recepcao-vila-yara', 'pilar-portaria', 'portao-vila-yara'].includes(s.kind) && s.rings[0].every((p) => { const [q, v] = V.local(...p); return q > -7 && q < 21 && v > -12 && v < 9; }));
+  assert.ok(mouth.length >= 9, `${mouth.length} peças`);
+  // nenhuma peça dentro das duas faixas: [boca, ilha] e [ilha, boca]
+  for (const [s0, s1] of [[a + .1, 4.9], [6.8, b - .1]]) for (let s = s0; s <= s1; s += .4) for (let v = -6; v < 8; v += .4) assert.ok(!mouth.some((m) => pointInPolygon(...V.at(s, v), m.rings)), `peça na pista em ${s.toFixed(1)}, ${v.toFixed(1)}`);
+  const drive = walk(L, [V.at(3.4, -5), V.at(3.4, 0), V.at(4.4, 11), V.at(8.4, 20)]);
+  assert.ok(drive.jump <= .3, `salto de ${drive.jump.toFixed(2)} m na pista`);
+  // a rua recebe a via interna no mesmo nó do OSM, por um trecho sem malha própria
+  const tail = world.roads.find((r) => r.id === `${V.entrada}/boca`);
+  assert.ok(tail.hidden && world.roads.some((r) => r !== tail && r.pts.some((p) => Math.hypot(p[0] - tail.pts.at(-1)[0], p[1] - tail.pts.at(-1)[1]) < .01)));
+});
+
+test('CTI forecourt: paver lane, level garden and the walk under the wing canopy to the glazed drum', () => {
+  const L = actualLandmarks(), { C, built } = L, door = built.entrances.find((e) => e.name === 'Prédio CTI');
+  const lane = C.ctiPaver.pts.slice(1, -1), result = walk(L, lane);
+  assert.ok(result.jump <= .3, `via: salto de ${result.jump.toFixed(2)} m`);
+  const up = walk(L, [[190.4, -76.4], [197.5, -80], [194.5, -92], [193, -101]]);
+  assert.ok(up.jump <= .5, `esplanada: salto de ${up.jump.toFixed(2)} m`);
+  assert.ok(!C.insideSolid(door.x, door.z) && Number.isFinite(built.surfaceHeightAt(door.x, door.z)));
+});
+
+test('hillside buildings: the ground in front of Cinza, Verde, Marrom and UniBrad reaches the street the door opens to', () => {
+  const { C, world, terrain, report } = actualLandmarks();
+  assert.deepEqual(report.frontages.map((f) => f.id).sort(), ['b1', 'b10', 'b12', 'b25']);
+  for (const id of ['b1', 'b10', 'b12', 'b25']) {
+    const b = C.buildings.find((q) => q.planId === id), e = referenceEntrance(b, world.roads, (x, z) => !C.insideSolid(x, z)), street = terrain.roadHeightAt(e.road, e.roadX, e.roadZ);
+    for (const v of [1, 2.5, 4]) for (const u of [-2, 0, 2]) {
+      const drop = street - terrain.heightAt(e.x + e.dx * u + e.nx * v, e.z + e.dz * u + e.nz * v);
+      assert.ok(drop > -.05 && drop < .6, `${b.name}: chão ${drop.toFixed(2)} m abaixo da rua`);
+    }
+  }
 });

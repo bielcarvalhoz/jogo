@@ -154,3 +154,10 @@ As imagens da mira foram revisadas para manter o reservatório fora da linha de 
 As barras usam preenchimento CSS próprio e o mesmo inteiro da porcentagem/ARIA, sem transição que atrase a largura. O tour abre com enquadramento calculado pelas dimensões reais do campus e pelo espaço disponível, em vez de tratar o maior lado como um quadrado. Sua barra fica em uma linha e expande somente ao visitar um ponto. Números próximos recebem posições separadas e linhas até as âncoras originais, com hit testing atualizado no mapa 2D. O mapa 2D também inicia mais próximo.
 
 No tour, um fundo em gradiente e curvas de nível, uma única superfície distante e fog ajustada à altitude substituem a parte branca inferior do céu. Céu, fundo, cor e alcance da fog da campanha são restaurados ao sair. A superfície distante não participa de colisões da tinta e não gera prédios do entorno.
+
+### Relevo, ladrilhos e peças do campus (12/2026)
+
+- O relevo deixa de ser desenhado duas vezes sob o campus e simplifica blocos planos em leque, com desvio de até 8 cm fora e 1,5 cm dentro do campus (`src/map/tiles.js`). As bordas dos blocos mantêm os vértices, então não há frestas, e `heightAt` continua na grade completa.
+- Malhas estáticas grandes (guias, calçadas, marcos, relevo) viram até 16 ladrilhos que dividem os mesmos vértices: o que está fora da tela sai da conta, na câmera e na sombra.
+- Peças lisas e paradas do campus são juntadas com a cor nos vértices. Canteiros de calçada são uma chamada só. Ao longe, copas e troncos usam versões leves, sem sombra.
+- Uma malha que se move ou troca de geometria deve levar `userData.dynamic = true` (ou ficar num `Object3D` sem nome, como as cancelas) para não ser juntada nem ladrilhada.

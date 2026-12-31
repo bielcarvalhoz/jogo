@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../shared/rng.js';
 import { pointInPolygon } from '../shared/geo.js';
-import { createFoliageCloud, createFoliageMaterial, createSidewalkTrees } from './nature.js';
+import { createFoliageCloud, createCanopyCrown, createFoliageMaterial, createSidewalkTrees } from './nature.js';
 import { halveTrees } from '../shared/tree-density.js';
 
 // Árvores: as mapeadas no OSM (pontos e fileiras) + preenchimento por densidade em
@@ -88,9 +88,11 @@ function sharedAssets(cardCount, detail) {
     wood.push(branch);
   }
   const assets = {
-    trunkGeo: mergeGeometries(wood), crownGeo: createFoliageCloud(cardCount),
+    trunkGeo: mergeGeometries(wood), crownGeo: detail ? createCanopyCrown(cardCount) : createFoliageCloud(cardCount),
+    farTrunk: new THREE.CylinderGeometry(0.14, 0.22, 1, 4, 1, true).translate(0, 0.5, 0),
+    farGeo: detail ? createCanopyCrown(16, 0) : null,
     trunkMat: new THREE.MeshStandardMaterial({ color: 0x796856, roughness: 1 }),
-    crownMat: createFoliageMaterial(),
+    crownMat: createFoliageMaterial({ vertexColors: detail }),
     soilGeo: new THREE.BoxGeometry(1.0, 0.06, 1.0),
     soilMat: new THREE.MeshStandardMaterial({ color: 0x493b2c, roughness: 1 }),
   };
@@ -99,54 +101,41 @@ function sharedAssets(cardCount, detail) {
   return assets;
 }
 
-const GREENS = ['#3f6f2a', '#4c7d30', '#36622a', '#5a8a35', '#2f5a24', '#557a2e', '#6b8f3a'].map((c) => new THREE.Color(c));
+const GREENS = ['#35642d', '#3d6d30', '#2d5829', '#477634', '#274f27', '#446a2d', '#557b36'].map((c) => new THREE.Color(c));
 const IPE = new THREE.Color('#d9579a'); // ipê-rosa florido
 
 /**
- * trees: [{ x, z, s (escala), r (rotação), v (0..1 variação), pink? }]
+ * trees: [{ x, z, s (escala), r (rotação), v (0..1 variação), pink?, copa? (raio), tronco? (altura) }]
+ * As copas do campus têm uma versão leve para longe; root.userData.updateLod(posição) alterna por bloco.
  * instâncias agrupadas diretamente em blocos de 125 m (frustum culling por bloco)
  */
-export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = false, sidewalkHeightAt } = {}) {
+export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = false, farOnly = false, sidewalkHeightAt } = {}) {
+  if (farOnly) detail = true;   // só a copa leve e um tronco simples: vizinhança
   const cardCount = quality === 'low' ? (detail ? 32 : 16) : quality === 'med' ? (detail ? 40 : 18) : (detail ? 56 : 20);
-  const { trunkGeo, crownGeo, trunkMat, crownMat, soilGeo, soilMat } = sharedAssets(cardCount, detail);
-  const chunks = new Map();
+  const { trunkGeo, crownGeo, farGeo, farTrunk, trunkMat, crownMat, soilGeo, soilMat } = sharedAssets(cardCount, detail);
+  const block = farOnly ? 260 : 125, chunks = new Map(), beds = [];
   for (const t of trees) {
-    const k = Math.floor(t.x / 125) + ',' + Math.floor(t.z / 125);
+    const k = Math.floor(t.x / block) + ',' + Math.floor(t.z / block);
     if (!chunks.has(k)) chunks.set(k, []);
     chunks.get(k).push(t);
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
   const col = new THREE.Color();
-  const root = new THREE.Group();
+  const root = new THREE.Group(), lod = [];
   for (const list of chunks.values()) {
-    const trunk = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
-    const crown = new THREE.InstancedMesh(crownGeo, crownMat, list.length);
+    const trunk = new THREE.InstancedMesh(farOnly ? farTrunk : trunkGeo, trunkMat, list.length);
+    const crown = new THREE.InstancedMesh(farOnly ? farGeo : crownGeo, crownMat, list.length);
     // Query the finished pavement once per tree, not three times per soil/trunk.
     const heights = list.map(t => t.sidewalk ? sidewalkHeightAt?.(t.x, t.z) : undefined);
-    const sidewalkIndices = list.map((t, i) => i).filter(i => list[i].sidewalk && Number.isFinite(heights[i]));
-    const soil = sidewalkIndices.length ? new THREE.InstancedMesh(soilGeo, soilMat, sidewalkIndices.length) : null;
-    if (soil) {
-      sidewalkIndices.forEach((index, i) => {
-        const t = list[index];
-        // Soil surface sits 4 cm above the finished pavement, not coplanar with it.
-        const top = heights[index];
-        m.compose(p.set(t.x, top + 0.01, t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.sidewalkYaw || 0), sc.set(1, 1, 1));
-        soil.setMatrixAt(i, m);
-      });
-      soil.name = 'canteiros-quadrados-arvores';
-      soil.receiveShadow = true;
-      soil.userData.spatiallyPartitioned = true;
-      soil.computeBoundingSphere();
-      root.add(soil);
-    }
+    list.forEach((t, i) => { if (t.sidewalk && Number.isFinite(heights[i])) beds.push([t, heights[i]]); });
     list.forEach((t, i) => {
       const walkY = heights[i];
       const y = Number.isFinite(walkY) ? walkY : terrain.heightAt(t.x, t.z);
-      const h = 2.4 * t.s;
-      m.compose(p.set(t.x, y - 0.2, t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.r), sc.set(t.s, h + 0.6, t.s));
+      const h = t.tronco ?? 2.4 * t.s, cr = t.copa ?? 2.15 * t.s, girth = t.copa ? .8 + t.copa * .1 : t.s;
+      const flat = detail ? .62 + t.v * .22 : .75 + t.v * .25;
+      m.compose(p.set(t.x, y - 0.2, t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.r), sc.set(girth, h + 0.2 + cr * .25, girth));
       trunk.setMatrixAt(i, m);
-      const cr = 2.15 * t.s;
-      m.compose(p.set(t.x, y + h + cr * 0.55, t.z), q, sc.set(cr * (1.05 + t.v * 0.2), cr * (0.75 + t.v * 0.25), cr));
+      m.compose(p.set(t.x, y + h + cr * (detail ? flat * .72 : .55), t.z), q, sc.set(cr * (1.05 + t.v * 0.2), cr * flat, cr));
       crown.setMatrixAt(i, m);
       if (t.pink) col.copy(IPE).offsetHSL(0, 0, (t.v - 0.5) * 0.08);
       else col.copy(GREENS[Math.min(GREENS.length - 1, Math.floor(t.v * GREENS.length))]).offsetHSL(0, 0, (t.v - 0.5) * 0.06);
@@ -156,7 +145,7 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
     crown.computeBoundingSphere();
     // The campus retains detailed wood and sun shadows; the surrounding city
     // uses compact silhouettes and no extra forest shadow passes.
-    trunk.castShadow = detail;
+    trunk.castShadow = detail && !farOnly;
     // Leaf cards shade their own cores in the shader, avoiding a second forest
     // draw for every shadow cascade and preserving the mobile quality budget.
     crown.castShadow = false;
@@ -164,7 +153,33 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
     crown.name = 'copas';
     trunk.userData.spatiallyPartitioned = crown.userData.spatiallyPartitioned = true;
     root.add(trunk, crown);
+    if (farGeo && !farOnly && list.length > 3) {
+      const far = new THREE.InstancedMesh(farGeo, crownMat, list.length);
+      far.instanceMatrix = crown.instanceMatrix; far.instanceColor = crown.instanceColor;   // mesmas árvores
+      far.name = 'copas-longe'; far.visible = false; far.castShadow = false;
+      far.userData.spatiallyPartitioned = true;
+      far.computeBoundingSphere();
+      const stem = new THREE.InstancedMesh(farTrunk, trunkMat, list.length);
+      stem.instanceMatrix = trunk.instanceMatrix; stem.boundingSphere = trunk.boundingSphere;
+      stem.name = 'troncos-longe'; stem.visible = false; stem.userData.spatiallyPartitioned = true;
+      root.add(far, stem); lod.push({ near: [crown, trunk], far: [far, stem], sphere: crown.boundingSphere });
+    }
   }
+  // canteiros da calçada: poucos triângulos, uma chamada só
+  if (beds.length) {
+    const soil = new THREE.InstancedMesh(soilGeo, soilMat, beds.length);
+    // Soil surface sits 4 cm above the finished pavement, not coplanar with it.
+    beds.forEach(([t, top], i) => soil.setMatrixAt(i, m.compose(p.set(t.x, top + 0.01, t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.sidewalkYaw || 0), sc.set(1, 1, 1))));
+    soil.name = 'canteiros-quadrados-arvores'; soil.receiveShadow = true; soil.userData.spatiallyPartitioned = true;
+    soil.computeBoundingSphere(); root.add(soil);
+  }
+  root.userData.updateLod = (position, reach = quality === 'low' ? 60 : quality === 'med' ? 95 : 150) => {
+    for (const { near, far, sphere: s } of lod) {
+      const away = Math.hypot(s.center.x - position.x, s.center.y - position.y, s.center.z - position.z) - s.radius;
+      for (const mesh of far) mesh.visible = away > reach;
+      for (const mesh of near) mesh.visible = away <= reach;
+    }
+  };
   return root;
 }
 

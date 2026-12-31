@@ -48,7 +48,7 @@ function trainByCTI(C, world) {
   // No surveyed point exists, so use an unobstructed garden beside that frontage.
   const leftX = -entry.nz, leftZ = entry.nx;
   const restricted = world.areas.filter((area) => ['water', 'pool', 'court', 'track', 'pitch', 'tennis'].includes(area.kind));
-  for (const along of [10, 15, 20, 7, 25]) for (const setback of [8, 11, 14, 5]) {
+  for (const along of [10, 15, 20, 7, 25, 32, 40, 48]) for (const setback of [8, 11, 14, 5, 18]) {
     const place = { x: entry.x + leftX * along + entry.nx * setback, z: entry.z + leftZ * along + entry.nz * setback,
       yaw: -Math.atan2(leftZ, leftX), approximate: true, near: 'Prédio CTI', source: 'foto: locomotiva à esquerda da entrada do CTI; posição aproximada' };
     const ring = rect(place, 8.8, 3.2);

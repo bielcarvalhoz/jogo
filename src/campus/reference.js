@@ -105,7 +105,9 @@ export function pairedEntrances(red, ruby, roads) {
   const ra = range(red), rb = range(ruby);
   const lo = Math.max(Math.min(...ra), Math.min(...rb)), hi = Math.min(Math.max(...ra), Math.max(...rb));
   if (hi - lo < 10) return null;
-  const along = lo + (hi - lo) * .60;
+  // Medido na vista de topo; a foto de nov/2025 mostra a passarela chegando na ponta direita do letreiro,
+  // então a porta do Vermelho fica alguns metros adiante, descendo a rua.
+  const along = lo + (hi - lo) * .77, door = Math.min(6.5, (hi - lo) * .08);
   let nx = uz, nz = -ux;
   const mean = b => b.rings[0].reduce((s, [x,z]) => s + x * nx + z * nz, 0) / b.rings[0].length;
   if (mean(ruby) < mean(red)) { nx = -nx; nz = -nz; }
@@ -136,7 +138,7 @@ export function pairedEntrances(red, ruby, roads) {
     return {...p,dx:ux,dz:uz,nx:nx*side,nz:nz*side,L:24,
       road:nearest?.road,roadX:nearest?.cx,roadZ:nearest?.cz,clearance:nearest ? nearest.d-nearest.road.w/2 : length/2-3};
   };
-  return {red:frontage(a,1),ruby:frontage(b,-1),length,nx,nz};
+  return {red:frontage({x:a.x+ux*door,z:a.z+uz*door},1),bridge:{red:a,ruby:b},ruby:frontage(b,-1),length,nx,nz};
 }
 
 /** OSM boundary barriers are superseded only where a campus wall actually exists. */

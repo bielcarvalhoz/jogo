@@ -7,8 +7,8 @@ import { mulberry32 } from '../shared/rng.js';
 
 const AREA_STYLE = {
   residential: '#a29d8f',
-  campus: '#6f9a4b',
-  lawn: '#7cab55',
+  campus: '#63904a',
+  lawn: '#6f9f4f',
   deck: '#d6c4a0',
   tennis: '#3f8a5c',
   retail: '#a8a29a',
@@ -63,7 +63,7 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
   };
 
   // base: terreno urbano (terra/concreto/grama seca)
-  g.fillStyle = '#948f78';
+  g.fillStyle = '#8d887a';
   g.fillRect(0, 0, W, H);
   // variação de larga escala
   for (const b of worldBlobs(world)) {
@@ -161,6 +161,15 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
     if (r.kind !== 'foot' || r.bridge) continue;
     g.strokeStyle = r.highway === 'steps' ? '#a59f92' : r.highway === 'path' ? '#b19c78' : '#c3bdb0';
     g.lineWidth = r.w * s; pathLine(g, r.pts, P); g.stroke();
+  }
+
+  // sombra da mata: manchas macias que se somam onde as copas se fecham
+  if (world.treeShade?.length) {
+    const r = 5.2 * s, blob = document.createElement('canvas'); blob.width = blob.height = Math.max(4, Math.ceil(r * 2));
+    const bg = blob.getContext('2d'), k = blob.width / 2, grad = bg.createRadialGradient(k, k, 0, k, k, k);
+    grad.addColorStop(0, 'rgba(26,40,22,.30)'); grad.addColorStop(.55, 'rgba(26,40,22,.20)'); grad.addColorStop(1, 'rgba(26,40,22,0)');
+    bg.fillStyle = grad; bg.fillRect(0, 0, blob.width, blob.height);
+    for (const p of world.treeShade) { const [x, y] = P(p); if (x > -r && y > -r && x < W + r && y < H + r) g.drawImage(blob, x - r, y - r, r * 2, r * 2); }
   }
 
   // granulado fino
