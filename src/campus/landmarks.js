@@ -4,6 +4,9 @@ import { exteriorEdges, referenceEntrance } from './reference.js';
 import { createKit, toWorld } from './landmark-kit.js';
 import { planStairway, resolveStairway, stairwaySamples, buildStairway } from './stairway.js';
 import { planPortaria, fitPortariaRoads, buildPortaria } from './portaria.js';
+import { prepareChegada, buildChegada } from './chegada.js';
+import { createPainelScreen } from './painel-led.js';
+import { ajustaRuaInterna, prepareEsquina, buildEsquina } from './esquina.js';
 import { planLot, fitLot, buildLot } from './estacionamento.js';
 import { planPedestrianGate, fitPedestrianGate, gradePedestrianGate, buildPedestrianGate } from './portaria-pedestres.js';
 import { prepareGoiabinha, gradeGoiabinha, buildGoiabinha } from './portaria-goiabinha.js';
@@ -33,6 +36,7 @@ export function prepareLandmarks(C, world) {
       road.pts.splice(at, 0, ...fix.pts);
     } else road.pts = [road.pts[0], ...fix.pts, road.pts.at(-1)];
   }
+  ajustaRuaInterna(C, world);
   const marks = C.landmarks || [];
   const alley = marks.find((m) => m.type === 'beco');
   if (alley) C.alley = prepareAlley(C, alley);
@@ -47,6 +51,8 @@ export function prepareLandmarks(C, world) {
     for (const g of C.gates || []) if (g.num === gate.gate && g.type === 'portaria') { g.combined = true; g.portaria = P; }
   }
   C.portaria = C.portarias[0] || null;
+  prepareEsquina(C, world);
+  prepareChegada(C, world);   // a rua, o ribeirão e a frente da Agência em volta da Bussocaba
   // pátio de estacionamento levantado: tira as vias do OSM de dentro dele (antes de quem procura vias vizinhas)
   const lot = marks.find((m) => m.type === 'estacionamento');
   if (lot) { C.lot = planLot(lot); if (world) fitLot(C.lot, world); }
@@ -304,6 +310,11 @@ export function buildLandmarks(C, { renderer, terrain, world, roads, rendered })
   if (C.pedestrianGate) plan.pedestrianGate = { ...C.pedestrianGate, ...take(buildPedestrianGate(kit, C.pedestrianGate, { ground, surfaceAt })) };
   if (C.goiabinha) plan.goiabinha = { ...C.goiabinha, ...take(buildGoiabinha(kit, C.goiabinha, { ground, streetMesh: !rendered || !C.goiabinha.avenida || rendered(C.goiabinha.avenida) })) };
   if (C.vilaYara) plan.vilaYara = { ...C.vilaYara, ...take(buildVilaYara(kit, C.vilaYara, { ground, streetMesh: !rendered || !C.vilaYara.rua || rendered(C.vilaYara.rua) })) };
+  take(buildChegada(kit, C, { ground, surfaceAt, sidewalkAt }));
+  // pisos já feitos (portaria, largo da Agência): a mata da ladeira não nasce em cima deles
+  const floors = new SpatialGrid(6); for (const s of surfaces) { const xs = s.rings[0].map((p) => p[0]), zs = s.rings[0].map((p) => p[1]); floors.insertBox(s, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)); }
+  const paved = (x, z, margin = .9) => [[0, 0], [margin, 0], [-margin, 0], [0, margin], [0, -margin]].some(([dx, dz]) => Number.isFinite(sidewalkAt?.(x + dx, z + dz)) || [...floors.query(x + dx, z + dz)].some((s) => pointInPolygon(x + dx, z + dz, s.rings)));
+  const painel = take(buildEsquina(kit, C, { ground, roads: world.roads, sidewalkAt, paved })).painel;
   take(buildEntradas(kit, C, { ground, terrain, roads: world.roads }));
   // (o beco do Balança começa no asfalto do pátio)
   const lotAt = (x, z) => { let y = -Infinity; for (const s of plan.lot?.surfaces || []) if (s.y > y && pointInPolygon(x, z, s.rings)) y = s.y; return y; };
@@ -311,6 +322,7 @@ export function buildLandmarks(C, { renderer, terrain, world, roads, rendered })
   plan.access = access.notes;
 
   const root = kit.finish('marcos-cidade-de-deus');
+  if (painel) { const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches; plan.painel = createPainelScreen(painel, { reduced }); root.add(plan.painel.mesh); }
   const index = new SpatialGrid(8);
   for (const surface of surfaces) {
     // Pisos vizinhos (degrau/patamar) dividem uma aresta exata: alarga cada um 3 cm a partir do

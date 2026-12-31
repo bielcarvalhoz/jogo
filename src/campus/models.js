@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weathered } from '../shared/surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // Prédios modelados no Blender (scripts/blender) com as medidas das vistas 3D do lugar real.
@@ -31,7 +32,7 @@ export function modelVolumes(terrain, b) {
 /** monta as malhas (um material só) e os letreiros que dependem de fonte */
 export function createModelSet(models, terrain) {
   const root = new THREE.Group(); root.name = 'predios-modelados';
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 });
+  const material = weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 }));
   const add = (b) => {
     const mesh = models?.get(b.modelo);
     if (!mesh || mesh.parent === root) return false;   // (dois silos, uma malha só)

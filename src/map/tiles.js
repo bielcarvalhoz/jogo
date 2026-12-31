@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weathered } from '../shared/surfaces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Malhas estáticas grandes (guias, calçadas, marcos, bases) cobrem o bairro inteiro numa chamada só:
@@ -123,7 +124,7 @@ export function mergePlainMeshes(root) {
       g.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true));
       return g;
     });
-    const first = list[0], mesh = new THREE.Mesh(mergeGeometries(parts, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: first.material.side }));
+    const first = list[0], mesh = new THREE.Mesh(mergeGeometries(parts, false), weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: first.material.side })));
     mesh.name = 'pecas-lisas'; mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow;
     if (first.userData.noPaintball) mesh.userData.noPaintball = true;
     for (const o of list) { o.removeFromParent(); o.geometry.dispose(); }

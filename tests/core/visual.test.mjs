@@ -13,6 +13,6 @@ test('visual style leaves V to paint and never changes renderer resolution', () 
   });
   assert.equal(bindings.has('KeyV'), false); assert.equal(styler.setPixel, undefined);
   assert.equal(bindings.has('KeyT'), false, 'T belongs to interactions in every playable mode');
-  assert.equal(styler.cartoon, true); bindings.get('KeyK')(); assert.equal(styler.cartoon, false);
+  assert.equal(styler.cartoon, false, 'o mapa abre no visual semirrealista'); bindings.get('KeyK')(); assert.equal(styler.cartoon, true);
   assert.equal(resolutionChanges, 0);
 });

@@ -463,11 +463,22 @@ def fund2():
 
 
 def agencia():
-    m = Malha('b34', 731); f = quadro((-198, -137.4), 60.5); f = quadro((-196 - 16 * math.cos(math.radians(60.5)) + 11.65 * math.sin(math.radians(60.5)), -118 - 16 * math.sin(math.radians(60.5)) - 11.65 * math.cos(math.radians(60.5))), 60.5); r = ret(f, 0, 32, 0, 23.3)
-    v = [dict(y=(731.3, 735.4), margem=(1.4, 1.4), folha=1.6, fundo=.35, mont=.09, persiana=.03)]
-    m.volume(r, 726, 738.4, '#eef0ee', {1: v, 2: v, 3: [dict(y=(732.4, 734.6), larg=2, passo=5)], 0: [dict(y=(733, 735), larg=2, passo=6)]}, lambda q, y: m.faixas(q, y, 60.5, 1.5, ['#e6e2d6', '#d6d2c5']), .7, .35)
-    m.cinta(r, 736.2, 737.2, .18, '#dfe2e1'); m.caixa(f, 22, 30, 3, 9, 738.4, 740, '#c9cecd'); m.maquinas(f, 24, 12, 738.45, 3, 3)
-    m.caixa(f, -.35, 1.2, 19.5, 23.7, 726, 739.6, VERM); return m
+    # Agência ao lado da Portaria Bussocaba (Street View de jul/2021 e fev/2024): caixa branca de testeira alta, vitrines
+    # de piso a testeira, painel azul em relevo junto da portaria e painel vermelho na outra ponta da fachada da rua
+    m = Malha('b34', 731); f = quadro((-196 - 16 * math.cos(math.radians(60.5)) + 11.65 * math.sin(math.radians(60.5)), -118 - 16 * math.sin(math.radians(60.5)) - 11.65 * math.cos(math.radians(60.5))), 60.5); r = ret(f, 0, 32, 0, 23.3)
+    vit = dict(y=(731.3, 735.2), folha=1.7, fundo=.4, mont=.09, persiana=.03, cor=('#a7b3b2', '#4c5756'), caixilho='#e4e6e4'); v = lambda *vaos: [dict(vit, vaos=list(vaos))]
+    m.volume(r, 726, 738.2, '#fbfaf7', {1: v((1.4, -1.4)), 2: v((1, 12), (21.6, 31)), 3: v((5.4, 15.4)), 0: [dict(y=(733, 735), larg=2, passo=6)]}, lambda q, y: m.faixas(q, y, 60.5, 1.5, ['#e6e2d6', '#d6d2c5']), .7, .35)
+    m.cinta(r, 735.35, 735.6, .12, '#dfe0dd'); m.caixa(f, 22, 30, 3, 9, 738.2, 739.8, '#c9cecd'); m.maquinas(f, 24, 12, 738.25, 3, 3)
+    def relevo(P, n, k, cores, fora):
+        # pirâmides baixas de quatro águas, cada face num tom (o relevo de placas das fotos)
+        for i in range(n):
+            for j in range(k):
+                q = [P(i / n, j / k, .1), P((i + 1) / n, j / k, .1), P((i + 1) / n, (j + 1) / k, .1), P(i / n, (j + 1) / k, .1)]; c = P((i + .5 + (.2 if (i + j) % 2 else -.2)) / n, (j + .5) / k, .3)
+                for e in range(4): m.poli([q[e], q[(e + 1) % 4], c], cores[(i * 3 + j * 5 + e) % len(cores)], fora)
+    a = math.radians(60.5); u, w = (math.cos(a), 0, math.sin(a)), (-math.sin(a), 0, math.cos(a))
+    relevo(lambda s, t, d: (f(12.6 + 6.8 * s, 23.3 + d)[0], 731.2 + 5.3 * t, f(12.6 + 6.8 * s, 23.3 + d)[1]), 7, 5, ['#27418c', '#1d3270', '#3552a3', '#16275c', '#2c4a98'], w)
+    relevo(lambda s, t, d: (f(-d, .1 + 3.5 * s)[0], 731.4 + 5.7 * t, f(-d, .1 + 3.5 * s)[1]), 4, 6, ['#c8202c', '#a8161f', '#d8343c', '#b41a25'], tuple(-k for k in u))
+    return m
 
 
 def prime():

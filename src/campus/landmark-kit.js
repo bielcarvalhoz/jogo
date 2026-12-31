@@ -1,17 +1,20 @@
 import * as THREE from 'three';
-import { roadTexture, pavementTexture, ROAD_TILE_M } from '../shared/textures.js';
+import { roadTexture, walkSlabs, ROAD_TILE_M } from '../shared/textures.js';
+import { mulberry32 } from '../shared/rng.js';
+import { asphalt, asphaltNormal, slabs, weathered } from '../shared/surfaces.js';
+import { leafVolumes } from '../map/index.js';
 
 // Pisos com as MESMAS texturas das vias e calçadas (roads.js), mapeadas em metros do mundo, para um
 // pátio emendar numa rua ou numa calçada sem diferença de tom. `units`: polygonOffset — o pátio
 // vence a via que ele sobrepõe, a calçada vence o pátio e a pintura de solo vence todos.
+const streetSlabs = () => slabs('passeio-rua', 2, [178, 174, 164], { tile: 3, seed: 41 });   // concreto de passeio, placas de 1,5 m
 const FLOORS = {
-  asphalt: { flat: '#55575a', map: (r) => roadTexture(r, 'service', 0, { plain: true }), tile: [ROAD_TILE_M / 2, ROAD_TILE_M], units: -24 },             // vias internas
-  'asphalt-street': { flat: '#4a4c50', map: (r) => roadTexture(r, 'oneway', 3, { plain: true }), tile: [ROAD_TILE_M / 2, ROAD_TILE_M], units: -24 },   // ruas públicas, sem as marcas
-  'asphalt-ground': { flat: '#4c4e52', map: (r) => roadTexture(r, 'oneway', 3, { plain: true, base: '#4c4e52' }), tile: [ROAD_TILE_M * 8, ROAD_TILE_M * 16], units: -24 },   // rua só pintada no relevo (ground.js): mesmo tom, grão largo
-  pavement: { flat: '#a99d84', map: (r) => pavementTexture(r), tint: 0xe9dfc8, tile: [4, 4], units: -28 },                            // calçadas internas
+  asphalt: { flat: '#7d7e80', map: (r) => roadTexture(r, 'service', 0, { plain: true }), normal: asphaltNormal, tile: [ROAD_TILE_M / 2, ROAD_TILE_M], units: -24 },             // vias internas
+  'asphalt-street': { flat: '#797b7d', map: (r) => roadTexture(r, 'oneway', 3, { plain: true }), normal: asphaltNormal, tile: [ROAD_TILE_M / 2, ROAD_TILE_M], units: -24 },   // ruas públicas, sem as marcas
+  'asphalt-ground': { flat: '#787a7c', map: (r) => roadTexture(r, 'oneway', 3, { plain: true, base: '#787a7c' }), normal: asphaltNormal, tile: [ROAD_TILE_M * 8, ROAD_TILE_M * 16], units: -24 },   // rua só pintada no relevo (ground.js): mesmo tom, grão largo
+  pavement: { flat: '#a99d84', map: () => walkSlabs().map, normal: () => walkSlabs().normalMap, tint: 0xe9dfc8, tile: [4, 4], units: -28 },                            // calçadas internas
   paver: { flat: '#a9a59b', map: (r) => paverTexture(r), tile: [2.4, 2.4], units: -26 },                                                 // bloquete em espinha (via em frente ao CTI)
-  paint: { flat: '#f1eee2', units: -40, factor: -2 },
-  'paint-yellow': { flat: '#e7c347', units: -40, factor: -2 },                                                                                // faixas e setas
+  concrete: { flat: '#b4b0a7', map: () => streetSlabs().map, normal: () => streetSlabs().normalMap, tile: [3, 3], units: -30 },                                                // passeio de concreto da rua
 };
 
 /** Bloquetes de concreto em pares cruzados, com junta escura (foto 360 em frente ao CTI). */
@@ -25,6 +28,17 @@ function paverTexture(renderer) {
   const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = Math.min(8, renderer?.capabilities.getMaxAnisotropy() || 1);
   return map;
 }
+
+// pisos lisos de cor única (faixas e setas pintadas, faixa de tijolo, linha vermelha da rua, grama de canteiro): uma malha só, com cor por vértice
+const PLAIN_FLOORS = { paint: '#f1eee2', 'paint-yellow': '#e7c347', brick: '#7f5d52', 'paint-red': '#a8606a', lawn: '#6f8d45' };
+
+// verdes de arbusto, sebe e cerca viva: as peças dessas cores viram volumes cobertos de folhas (leafShell), com um tom natural
+const LEAFY = { '#3f7d3a': '#57722f', '#33682f': '#4a6329', '#2f6130': '#435c2a', '#4a8a3f': '#647f36', '#5b8f3a': '#6f8a3c', '#48722f': '#56702f', '#48692f': '#4d662c', '#547638': '#61793a', '#4d6a2c': '#4d6a2c', '#3f8a3c': '#5c7632', '#4f7434': '#5c7632', '#466a30': '#4d662c' };
+const LAWNS = { '#5d9440': '#667f3c', '#5f9a48': '#667f3c', '#4f9a48': '#667f3c' };   // gramados desenhados pelos marcos, no tom do chão
+const THICKET = 'mato', THICKET_TONES = ['#4a6329', '#56702f', '#3f5727', '#5d7634'].map((c) => new THREE.Color(c));   // forração alta de encosta: folhas maiores e mais abertas
+
+// pintura branca que não acinzenta na sombra das lajes e das copas: cor por vértice acima de 1
+const BRIGHT = { claro: ['#f4f3ef', 1.4] };
 
 // Peças simples para os marcos do campus (escadaria, locomotiva, acessos): tudo vira UMA malha
 // por cor, mais uma por textura de placa. Sem UV nas peças lisas; sombreamento chapado.
@@ -72,7 +86,10 @@ export function createKit(renderer) {
   };
   const quad = (color, a, b, c, d, toward) => { tri(color, a, b, c, toward); tri(color, a, c, d, toward); };
 
+  const turns = new Map();
   const kit = {
+    /** alinha as placas de um piso texturizado com o rumo [dx, dz] (a guia da rua) */
+    align(floor, [dx, dz]) { const l = Math.hypot(dx, dz) || 1; turns.set(floor, [dx / l, dz / l]); },
     box(color, frame, x, y, z, w, h, d) { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); push(color, g, frame); },
     cylinder(color, frame, x, y, z, radius, length, axis = 'y', segments = 10, top = radius) {
       const g = new THREE.CylinderGeometry(top, radius, length, segments);
@@ -144,9 +161,12 @@ export function createKit(renderer) {
       const floor = (key, list) => {
         const spec = FLOORS[key], textured = spec.map && renderer && typeof document !== 'undefined';
         const material = new THREE.MeshStandardMaterial({ color: textured ? spec.tint ?? 0xffffff : spec.flat, roughness: .93, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: spec.factor ?? -1, polygonOffsetUnits: spec.units });
-        if (textured) material.map = spec.map(renderer);
+        if (textured) {
+          material.map = spec.map(renderer);
+          if (spec.normal) { material.normalMap = spec.normal(); if (spec.normal === asphaltNormal && material.normalMap) { asphalt(material); material.normalMap = material.normalMap.clone(); material.normalMap.repeat.set(spec.tile[0] / 2, spec.tile[1] / 2); material.normalScale.set(.8, .8); } }
+        }
         const m = mesh(`${name}-${key}`, list, material);
-        if (spec.tile) { const uv = new Float32Array(list.length / 3 * 2); for (let i = 0, k = 0; i < list.length; i += 3) { uv[k++] = list[i] / spec.tile[0]; uv[k++] = list[i + 2] / spec.tile[1]; } m.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
+        if (spec.tile) { const uv = new Float32Array(list.length / 3 * 2); const [c, s] = turns.get(key) || [1, 0]; for (let i = 0, k = 0; i < list.length; i += 3) { uv[k++] = (list[i] * c + list[i + 2] * s) / spec.tile[0]; uv[k++] = (list[i + 2] * c - list[i] * s) / spec.tile[1]; } m.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
       };
       const special = { glass: () => new THREE.MeshStandardMaterial({ color: '#27404a', roughness: .2, metalness: .25 }),
         canopy: () => new THREE.MeshStandardMaterial({ color: '#f1f1ea', roughness: .5, transparent: true, opacity: .78, side: THREE.DoubleSide }),
@@ -160,15 +180,20 @@ export function createKit(renderer) {
         const m = new THREE.Mesh(geometry, material); m.name = name; m.receiveShadow = true; root.add(m);
         return m;
       };
-      const positions = [], colors = [], tint = new THREE.Color();
+      const positions = [], colors = [], tint = new THREE.Color(), plain = { positions: [], colors: [] }, leaves = { triangles: [], tints: [] };
       for (const [color, list] of solids) {
         if (!list.length) continue;
         if (FLOORS[color]) { floor(color, list); continue; }
+        if (PLAIN_FLOORS[color]) { tint.set(PLAIN_FLOORS[color]); for (let i = 0; i < list.length; i += 3) { plain.positions.push(list[i], list[i + 1], list[i + 2]); plain.colors.push(tint.r, tint.g, tint.b); } continue; }
+        if (color === THICKET) { root.add(leafVolumes(list, (i) => THICKET_TONES[(i >> 1) * 7 % 4], { density: 5, size: .42, seed: 91, name: `${name}-mato`, shadow: false })); continue; }
+        if (LEAFY[color]) { leaves.triangles.push(...list); const c = new THREE.Color(LEAFY[color]); for (let i = 0; i < list.length; i += 9) leaves.tints.push(c); continue; }
         if (special[color]) { mesh(`${name}-${color}`, list, special[color]()).castShadow = color === 'glass'; continue; }
-        tint.set(color);
+        if (BRIGHT[color]) tint.set(BRIGHT[color][0]).multiplyScalar(BRIGHT[color][1]); else tint.set(LAWNS[color] || color);
         for (let i = 0; i < list.length; i += 3) { positions.push(list[i], list[i + 1], list[i + 2]); colors.push(tint.r, tint.g, tint.b); }
       }
-      if (positions.length) mesh(`${name}-pecas`, positions, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide, shadowSide: THREE.BackSide }), colors).castShadow = true;
+      if (plain.positions.length) mesh(`${name}-pisos-lisos`, plain.positions, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .93, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -40 }), plain.colors);
+      if (leaves.tints.length) root.add(leafVolumes(leaves.triangles, (i) => leaves.tints[i], { name: `${name}-folhagem` }));
+      if (positions.length) mesh(`${name}-pecas`, positions, weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide, shadowSide: THREE.BackSide })), colors).castShadow = true;
       for (const [key, { paint, size, lit, geometries }] of signs) {
         let map = null;
         if (typeof document !== 'undefined') {

@@ -68,10 +68,12 @@ export function createCampusPlugin(game, campusGeo, preparationOptions, models =
       await game.status('Cultivando os gramados...', 76);
       const C = plugin.data;
       const grass = buildCampusGrass(map.world, map.masks, map.terrain, {
-        quality: game.quality.name, inside: (x, z) => !C.insideSolid(x, z) && !C.detailOccupied?.(x, z),
-      }).root;
-      grass.userData.noPaintball = true;
-      game.engine.scene.add(grass);
+        quality: game.quality.name, inside: (x, z) => !C.insideSolid(x, z) && (!C.detailOccupied?.(x, z) || C.gramadoAberto?.(x, z)),
+      });
+      grass.root.userData.noPaintball = true;
+      game.engine.scene.add(grass.root);
+      let planted = false;
+      game.engine.addSystem(() => { if (!game.player) return; grass.update(game.engine.camera.position, !planted); planted = true; }, 'late');
       // postes e fiação das ruas que encostam no muro
       if (!map.surroundingsEnabled && map.renderWorld) game.engine.scene.add(buildStreetPoles(map.renderWorld, map.terrain, { addSolid: (rings, top) => map.proc.addSolid(rings, top) }).root);
     },

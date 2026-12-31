@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-// Estilo visual: "cartoon" (sombreamento em faixas, MeshToonMaterial) alternável com o
-// realista (MeshStandardMaterial).
+// Estilo visual: semirrealista (MeshStandardMaterial), alternável com o "cartoon" (sombreamento
+// em faixas, MeshToonMaterial).
 
 function toonGradient() {
   const data = new Uint8Array([70, 140, 205, 255]);
@@ -45,7 +45,7 @@ export function createStyler(scene, renderer, hemi) {
     cartoon = on;
     for (const [o, std, toon] of meshes) o.material = on ? toon : std;
     // o toon não usa o mapa de ambiente: compensa com mais luz de céu
-    hemi.intensity = on ? 1.15 : 0.25;
+    hemi.intensity = on ? 1.5 : 0.45;
   }
 
   return {

@@ -1,39 +1,14 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../shared/rng.js';
+import { softEdges } from '../shared/surfaces.js';
 import { pointInPolygon, distToSegment, SpatialGrid } from '../shared/geo.js';
+import { time, cardUv } from './foliage.js';
+export { createCanopyCrown, createFoliageMaterial, createFoliageShade } from './foliage.js';
 
 // WebGL adaptations of Bruno Simon's folio-2025, following sato-agents-lab.
 // Reference, attribution and asset license: docs/nature-reference.md.
-const time = { value: 0 };
 export function updateNature(seconds, reducedMotion = false) {
   time.value = reducedMotion ? 0 : seconds;
-}
-
-let leafMap;
-const leafMaterials = new Set();
-function foliageTexture() {
-  if (leafMap) return leafMap;
-  // An immediate leaf silhouette also keeps foliage visible while the SDF loads.
-  const size = 64, data = new Uint8Array(size * size * 4);
-  for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) {
-    const u = (x + 0.5) / size * 2 - 1, v = (z + 0.5) / size * 2 - 1;
-    const radius = Math.hypot(u * 1.2, v);
-    const alpha = Math.round(THREE.MathUtils.clamp((0.86 - radius) * 8 + 0.4, 0, 1) * 255);
-    data.set([alpha, alpha, alpha, 255], (z * size + x) * 4);
-  }
-  leafMap = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  leafMap.minFilter = leafMap.magFilter = THREE.LinearFilter;
-  leafMap.needsUpdate = true;
-  if (typeof document !== 'undefined') {
-    const base = import.meta.env?.BASE_URL || '/';
-    new THREE.TextureLoader().load(`${base}textures/folio-2025/foliageSDF.png`, (loaded) => {
-      const fallback = leafMap;
-      leafMap = loaded;
-      for (const material of leafMaterials) material.alphaMap = loaded;
-      fallback.dispose();
-    });
-  }
-  return leafMap;
 }
 
 /** Rotated leaf cards distributed through a shell; no opaque sphere inside. */
@@ -53,7 +28,7 @@ export function createFoliageCloud(count = 64) {
       positions.push(card.x, card.y, card.z);
       card.copy(radial).lerp(new THREE.Vector3(0, 0, 1).applyAxisAngle(axis, turn), 0.15).normalize();
       normals.push(card.x, card.y, card.z);
-      uvs.push(u, v);
+      uvs.push(...cardUv(i, u, v));
     }
     const a = i * 4;
     indices.push(a, a + 1, a + 2, a, a + 2, a + 3);
@@ -65,74 +40,6 @@ export function createFoliageCloud(count = 64) {
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
   return geometry;
-}
-
-/**
- * Copa cheia para as árvores do campus: miolo fechado e irregular, que aparece de qualquer ângulo
- * (de cima inclusive), com folhas soltas em volta. A cor dos vértices escurece por dentro e por baixo.
- */
-export function createCanopyCrown(cards = 40, detail = 1) {
-  const rnd = mulberry32(911), positions = [], normals = [], uvs = [], colors = [];
-  const p = new THREE.Vector3(), radial = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  const lobes = Array.from({ length: 7 }, (_, i) => new THREE.Vector3().setFromSphericalCoords(1, .55 + rnd() * .75, i * 2.4 + rnd()));
-  const lump = (d) => .70 + .24 * Math.max(...lobes.map((l) => Math.max(0, l.dot(d)) ** 5));
-  const push = (v, n, u, w, shade) => { positions.push(v.x, v.y, v.z); normals.push(n.x, n.y, n.z); uvs.push(u, w); colors.push(shade, shade, shade); };
-  const core = new THREE.IcosahedronGeometry(1, detail).attributes.position;
-  for (let i = 0; i < core.count; i++) {
-    radial.fromBufferAttribute(core, i).normalize();
-    push(p.copy(radial).multiplyScalar(lump(radial)), radial, 9, 9,   // (uv 9: miolo opaco, ver createFoliageMaterial)
-      .62 + .22 * (radial.y + 1) / 2);
-  }
-  for (let i = 0; i < cards; i++) {
-    const y = 1 - (i + .5) / cards * 1.75, a = i * 2.39996 + rnd() * .5, r = Math.sqrt(Math.max(0, 1 - y * y));
-    radial.set(Math.cos(a) * r, y, Math.sin(a) * r);
-    const reach = lump(radial) + .02 + rnd() * .14, size = .30 + rnd() * .12;
-    // inclinada em qualquer direção: nenhuma vista pega todas as folhas de perfil
-    q.setFromEuler(e.set((rnd() - .5) * 2.4, rnd() * Math.PI, rnd() * Math.PI));
-    const shade = .74 + .34 * (y + 1) / 2 + rnd() * .1, corner = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
-    for (const [cx, cy, u, w] of corner) push(p.set(cx * size, cy * size, 0).applyQuaternion(q).addScaledVector(radial, reach), radial, u, w, shade);
-  }
-  const geometry = new THREE.BufferGeometry();
-  for (const [name, list, n] of [['position', positions, 3], ['normal', normals, 3], ['uv', uvs, 2], ['color', colors, 3]]) geometry.setAttribute(name, new THREE.Float32BufferAttribute(list, n));
-  geometry.computeBoundingSphere();
-  return geometry;
-}
-
-export function createFoliageMaterial({ vertexColors = false } = {}) {
-  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors, alphaMap: foliageTexture(), alphaTest: 0.4, side: THREE.DoubleSide, toneMapped: false });
-  leafMaterials.add(material);
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.natureTime = time;
-    shader.vertexShader = 'uniform float natureTime; varying vec3 vLeafNormal; varying vec2 vLeafUv;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      mat3 leafBasis = mat3(modelMatrix);
-      vec4 leafPosition = vec4(position, 1.);
-      #ifdef USE_INSTANCING
-        leafBasis = leafBasis * mat3(instanceMatrix);
-        leafPosition = instanceMatrix * leafPosition;
-      #endif
-      vLeafNormal = normalize(leafBasis * normal);
-      vec3 leafWorldPosition = (modelMatrix * leafPosition).xyz;
-      float phase = leafWorldPosition.x * .49 + leafWorldPosition.z * .32;
-      #ifdef USE_ALPHAMAP
-        float leafTurn = sin(natureTime * .7 + leafWorldPosition.x * .5 + leafWorldPosition.z * .34) * .10;
-        vLeafUv = mat2(cos(leafTurn), -sin(leafTurn), sin(leafTurn), cos(leafTurn)) * (vAlphaMapUv - .5) + .5;
-      #endif
-      transformed.xz += vec2(sin(natureTime * .85 + phase), sin(natureTime * .73 + phase) * .4) * .025;`);
-    shader.fragmentShader = 'varying vec3 vLeafNormal; varying vec2 vLeafUv;\n' + shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
-      #ifdef USE_ALPHAMAP
-        diffuseColor.a *= vLeafUv.x > 4. ? 1. : texture2D(alphaMap, vLeafUv).g;
-      #endif`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      float leafLight = smoothstep(-.35, .95, dot(normalize(vLeafNormal), normalize(vec3(-.45, .8, -.3))));
-      leafLight = mix(leafLight, floor(leafLight * 3.) / 3., .45);
-      outgoingLight = mix(diffuseColor.rgb * vec3(.40, .46, .43), diffuseColor.rgb * vec3(1.18, 1.11, .88), leafLight);
-      #include <opaque_fragment>`);
-  };
-  material.customProgramCacheKey = () => 'cidade-folio-leaves-v3';
-  material.userData.natureTime = time;
-  return material;
 }
 
 function roadGrid(roads, margin) {
@@ -187,90 +94,120 @@ export function createSidewalkTrees(roads, { allowed = () => true, clearance = (
   return trees;
 }
 
-function grassMaterial() {
-  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+/** touceira: três cartas cruzadas, cada uma com dezenas de folhas finas desenhadas (y vai de 0 a 1) */
+function tuftGeometry() {
+  const pos = [], uv = [], nor = [];
+  for (let k = 0; k < 3; k++) {
+    const a = k * Math.PI / 3 + .2, c = Math.cos(a) * .24, s = Math.sin(a) * .24, o = (k - 1) * .06, lean = .05;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) { pos.push(c * (u * 2 - 1) - s * (o + lean * v) * 4, v, s * (u * 2 - 1) + c * (o + lean * v) * 4); uv.push((k + u) / 3, v); nor.push(0, 1, 0); }
+  }
+  const attribute = (list, n) => new THREE.Float32BufferAttribute(list, n);
+  return { position: attribute(pos, 3), uv: attribute(uv, 2), normal: attribute(nor, 3) };
+}
+
+let bladeMap;
+function bladeTexture() {
+  if (bladeMap || typeof document === 'undefined') return bladeMap;
+  const W = 384, H = 64, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d', { willReadFrequently: true }), rnd = mulberry32(77);
+  for (let card = 0; card < 3; card++) for (let k = 0; k < 46; k++) {
+    const x = (card + .06 + rnd() * .88) * W / 3, h = H * (.35 + rnd() * .62), lean = (rnd() - .5) * 26, w = 1.1 + rnd() * 1.1, light = 120 + k * 1.6 + rnd() * 50;
+    g.fillStyle = `rgb(${light * (.9 + rnd() * .2) | 0},${light | 0},${light * .8 | 0})`;
+    g.beginPath(); g.moveTo(x - w, H); g.quadraticCurveTo(x - w * .6 + lean * .3, H - h * .6, x + lean, H - h); g.quadraticCurveTo(x + w * .8 + lean * .3, H - h * .6, x + w, H); g.fill();
+  }
+  const image = g.getImageData(0, 0, W, H), data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) data.set(image.data.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] < 30) { data[i] = 150; data[i + 1] = 155; data[i + 2] = 120; }
+  bladeMap = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  bladeMap.minFilter = THREE.LinearMipmapLinearFilter; bladeMap.magFilter = THREE.LinearFilter; bladeMap.generateMipmaps = true; bladeMap.needsUpdate = true;
+  return bladeMap;
+}
+
+function grassMaterial(reach) {
+  // (Lambert com a normal para cima: a grama pega a mesma luz e a mesma sombra do chão em que nasce)
+  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, map: bladeTexture() ?? null, alphaTest: .38, alphaToCoverage: softEdges() });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.natureTime = time;
-    shader.vertexShader = 'attribute vec3 bladeCenter; attribute float bladeHeight; attribute float bladeWidth; attribute vec3 bladeColor; uniform float natureTime; varying float bladeTip; varying vec3 grassColor;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
-      vec3 transformed = bladeCenter;
-      vec3 centerWorld = (modelMatrix * vec4(bladeCenter, 1.)).xyz;
-      vec2 facing = normalize(cameraPosition.xz - centerWorld.xz + vec2(.0001));
-      transformed.xz += vec2(facing.y, -facing.x) * position.x * bladeWidth;
-      transformed.y += position.y * bladeHeight;
+    shader.uniforms.natureTime = time; shader.uniforms.grassReach = { value: reach };
+    shader.vertexShader = 'attribute vec3 bladeCenter; attribute vec2 bladeSize; attribute vec3 bladeColor; uniform float natureTime; uniform float grassReach; varying float bladeTip; varying vec3 grassColor;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `
+      float bladeTurn = fract(bladeCenter.x * 7.31 + bladeCenter.z * 3.17) * 6.283, bladeC = cos(bladeTurn), bladeS = sin(bladeTurn);
+      // some aos poucos na distância: dali em diante quem faz a grama é a textura do chão
+      float bladeH = bladeSize.x * (1. - smoothstep(grassReach * .55, grassReach, distance(cameraPosition.xz, bladeCenter.xz)));
+      vec3 transformed = bladeCenter + vec3((position.x * bladeC - position.z * bladeS) * bladeSize.y, position.y * bladeH, (position.x * bladeS + position.z * bladeC) * bladeSize.y);
       float phase = bladeCenter.x * .49 + bladeCenter.z * .32;
       float gust = sin(natureTime * .85 + phase) * .64 + sin(natureTime * 1.63 + phase * .57) * .36;
-      transformed.xz += vec2(gust, sin(natureTime * .73 + phase) * .4) * position.y * bladeHeight * .24;
+      transformed.xz += vec2(gust, sin(natureTime * .73 + phase) * .4) * position.y * bladeH * .16;
       bladeTip = position.y; grassColor = bladeColor;`);
     shader.fragmentShader = 'varying float bladeTip; varying vec3 grassColor;\n' + shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= grassColor * mix(vec3(.50, .56, .40), vec3(1.15, 1.14, .89), bladeTip);');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= grassColor * mix(vec3(.62, .66, .54), vec3(1.22, 1.18, .98), bladeTip);')
+      // as folhas são finas: os dois lados recebem a luz de cima
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+        vec4 bladeTexel = texture2D(map, vMapUv); vec2 bladeStep = fwidth(vMapUv) * vec2(384., 64.);
+        diffuseColor.rgb *= bladeTexel.rgb * 1.25; diffuseColor.a *= bladeTexel.a * (1. + .22 * max(0., log2(max(bladeStep.x, bladeStep.y))));
+      #endif`)
+      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   };
-  material.customProgramCacheKey = () => 'cidade-folio-grass-v1';
+  material.customProgramCacheKey = () => 'cidade-touceiras-v1';
   material.userData.natureTime = time;
   return material;
 }
 
-/** Mown campus lawns and denser woodland floor, with bounded GPU blade counts. */
-export function buildCampusGrass(world, masks, terrain, { quality = 'high', inside } = {}) {
+const GRASS = { low: { step: .62, reach: 24 }, med: { step: .36, reach: 38 }, high: { step: .33, reach: 52 } }, PATCH = 16;
+const GRASS_TONES = { campus: ['#71883f', .08, .09], lawn: ['#789046', .08, .08], grass: ['#7c9048', .10, .12], park: ['#74924a', .10, .12], scrub: ['#6d7f3f', .2, .26], wood: ['#5b6a36', .16, .3] };
+
+/**
+ * Grama de perto: touceiras plantadas em volta de quem olha, em canteiros de 16 m criados e soltos conforme
+ * a pessoa anda. `update(posição, tudo)`: um canteiro por quadro, ou todos de uma vez no carregamento.
+ */
+export function buildCampusGrass(world, masks, terrain, { quality = 'high', inside, reach: far } = {}) {
   const root = new THREE.Group(); root.name = 'grama-campus';
-  if (!world.quarter) return { root, count: 0 };
-  const allowedKinds = new Set(['lawn', 'grass', 'wood', 'park', 'scrub']);
-  const areas = world.areas.filter((area) => allowedKinds.has(area.kind));
+  const state = { root, count: 0, update() {} };
+  if (!world.quarter) return state;
+  const { step, reach: near } = GRASS[quality] || GRASS.med, reach = far ?? near;
+  const areas = world.areas.filter((area) => GRASS_TONES[area.kind]);
   const areaGrid = new SpatialGrid(24), roads = roadGrid(world.roads, 12);
   for (const area of areas) {
     const xs = area.rings[0].map((p) => p[0]), zs = area.rings[0].map((p) => p[1]);
     areaGrid.insertBox(area, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
   }
-  const ring = world.quarter[0], xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-  const step = quality === 'low' ? 1.3 : quality === 'med' ? 1 : .8;
-  const limit = quality === 'low' ? 35000 : quality === 'med' ? 60000 : 100000;
-  const rnd = mulberry32(6109), chunks = new Map(), color = new THREE.Color();
-  let count = 0;
-  // Shuffle the cells' visit order so a quality budget covers the entire campus.
-  const columns = Math.ceil((maxX - minX) / step), rows = Math.ceil((maxZ - minZ) / step), cells = columns * rows;
-  let stride = Math.max(1, Math.floor(cells * 0.61803398875));
-  const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
-  while (gcd(stride, cells) !== 1) stride++;
-  for (let sample = 0, cell = 0; sample < cells && count < limit; sample++, cell = (cell + stride) % cells) {
-    const x = minX + (cell % columns + rnd()) * step, z = minZ + (Math.floor(cell / columns) + rnd()) * step;
-    if (masks.tree.get(x, z)) continue;
-    let area;
-    for (const candidate of areaGrid.query(x, z)) if (pointInPolygon(x, z, candidate.rings)) { area = candidate; break; }
-    if (!area) continue;
-    if (!pointInPolygon(x, z, world.quarter) || (inside && !inside(x, z))) continue;
-    let blocked = false;
-    for (const segment of roads.query(x, z)) {
-      if (distToSegment(x, z, segment.ax, segment.az, segment.bx, segment.bz).d < segment.road.w / 2 + (segment.road.kind === 'foot' ? 0.35 : 2.65)) { blocked = true; break; }
+  const material = grassMaterial(reach), tuft = tuftGeometry(), patches = new Map(), color = new THREE.Color();
+  const plant = (i, j) => {
+    const rnd = mulberry32((i * 7349 ^ j * 9151) >>> 0), centres = [], sizes = [], colors = [], n = Math.ceil(PATCH / step);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      const x = i * PATCH + (a + rnd()) * step, z = j * PATCH + (b + rnd()) * step, tone = rnd();
+      if (masks.tree.get(x, z)) continue;
+      let area; for (const candidate of areaGrid.query(x, z)) if (pointInPolygon(x, z, candidate.rings)) { if (!area || area.kind === 'campus') area = candidate; }
+      if (!area || !pointInPolygon(x, z, world.quarter) || (inside && !inside(x, z))) continue;
+      let blocked = false;
+      for (const segment of roads.query(x, z)) if (distToSegment(x, z, segment.ax, segment.az, segment.bx, segment.bz).d < segment.road.w / 2 + (segment.road.kind === 'foot' ? .35 : 2.65)) { blocked = true; break; }
+      if (blocked) continue;
+      const [base, low, extra] = GRASS_TONES[area.kind], h = low + extra * tone * tone;
+      centres.push(x, terrain.heightAt(x, z) + .01, z); sizes.push(h, .8 + tone * .6 + h * 2);
+      color.set(base).offsetHSL((rnd() - .55) * .035, (rnd() - .5) * .10, (rnd() - .5) * .07); colors.push(color.r, color.g, color.b);
     }
-    if (blocked) continue;
-    const key = `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
-    let chunk = chunks.get(key);
-    if (!chunk) chunks.set(key, (chunk = { positions: [], heights: [], widths: [], colors: [] }));
-    chunk.positions.push(x, terrain.heightAt(x, z) + 0.04, z);
-    const wild = area.kind === 'wood' || area.kind === 'scrub';
-    chunk.heights.push((wild ? 0.28 : 0.12) + rnd() * (wild ? 0.25 : 0.12));
-    chunk.widths.push(0.035 + rnd() * 0.028);
-    color.setHSL(0.22 + rnd() * 0.045, 0.36 + rnd() * 0.22, 0.29 + rnd() * 0.08);
-    chunk.colors.push(color.r, color.g, color.b);
-    count++;
-  }
-  const material = grassMaterial();
-  for (const chunk of chunks.values()) {
+    if (!sizes.length) return null;
     const geometry = new THREE.InstancedBufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 0, 1, 0], 3));
-    geometry.setAttribute('bladeCenter', new THREE.InstancedBufferAttribute(new Float32Array(chunk.positions), 3));
-    geometry.setAttribute('bladeHeight', new THREE.InstancedBufferAttribute(new Float32Array(chunk.heights), 1));
-    geometry.setAttribute('bladeWidth', new THREE.InstancedBufferAttribute(new Float32Array(chunk.widths), 1));
-    geometry.setAttribute('bladeColor', new THREE.InstancedBufferAttribute(new Float32Array(chunk.colors), 3));
-    geometry.instanceCount = chunk.heights.length;
-    geometry.boundingBox = new THREE.Box3().setFromArray(chunk.positions);
-    geometry.boundingBox.expandByScalar(0.8);
+    for (const name in tuft) geometry.setAttribute(name, tuft[name]);
+    geometry.setAttribute('bladeCenter', new THREE.InstancedBufferAttribute(new Float32Array(centres), 3));
+    geometry.setAttribute('bladeSize', new THREE.InstancedBufferAttribute(new Float32Array(sizes), 2));
+    geometry.setAttribute('bladeColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
+    geometry.instanceCount = sizes.length / 2;
+    geometry.boundingBox = new THREE.Box3().setFromArray(centres).expandByScalar(.5);
     geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
-    const mesh = new THREE.Mesh(geometry, material); mesh.name = 'grama-com-vento';
-    root.add(mesh);
-  }
-  return { root, count };
+    const mesh = new THREE.Mesh(geometry, material); mesh.name = 'grama-com-vento'; mesh.receiveShadow = true; mesh.userData.tiled = true;
+    return mesh;
+  };
+  state.update = (eye, all = false) => {
+    const i0 = Math.floor((eye.x - reach) / PATCH), i1 = Math.floor((eye.x + reach) / PATCH), j0 = Math.floor((eye.z - reach) / PATCH), j1 = Math.floor((eye.z + reach) / PATCH);
+    const away = (i, j) => Math.hypot(Math.max(0, Math.abs(eye.x - (i + .5) * PATCH) - PATCH / 2), Math.max(0, Math.abs(eye.z - (j + .5) * PATCH) - PATCH / 2));
+    const wanted = [];
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (away(i, j) < reach && !patches.has(`${i},${j}`)) wanted.push([away(i, j), i, j]);
+    wanted.sort((a, b) => a[0] - b[0]);
+    for (const [, i, j] of all ? wanted : wanted.slice(0, 1)) { const mesh = plant(i, j); patches.set(`${i},${j}`, { i, j, mesh }); if (mesh) { root.add(mesh); state.count += mesh.geometry.instanceCount; } }
+    for (const [key, { i, j, mesh }] of patches) if (away(i, j) > reach + PATCH) { patches.delete(key); if (mesh) { root.remove(mesh); state.count -= mesh.geometry.instanceCount; mesh.geometry.dispose(); } }
+  };
+  root.userData.update = state.update;
+  return state;
 }
 
 export function createWaterMaterial(rings, { pool = false, color, quality = 'high' } = {}) {

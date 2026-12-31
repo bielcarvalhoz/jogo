@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../shared/rng.js';
 import { pointInPolygon } from '../shared/geo.js';
-import { createFoliageCloud, createCanopyCrown, createFoliageMaterial, createSidewalkTrees } from './nature.js';
+import { LOBES } from './foliage.js';
+import { createFoliageCloud, createCanopyCrown, createFoliageMaterial, createFoliageShade, createSidewalkTrees } from './nature.js';
+import { bark } from '../shared/surfaces.js';
 import { halveTrees } from '../shared/tree-density.js';
 
 // Árvores: as mapeadas no OSM (pontos e fileiras) + preenchimento por densidade em
@@ -71,28 +73,54 @@ export function buildVegetation(world, masks, terrain, options = {}) {
 
 // ---------------------------------------------------------------- malhas (reutilizadas pelo campus)
 const shared = new Map();
-function sharedAssets(cardCount, detail) {
-  const key = `${cardCount}:${detail}`;
+/** copa larga e aberta em andares, das árvores altas de pernadas em pé que fecham sobre as ruas da matriz */
+const VASE_LOBES = [[0, .34, 0, .5], [.66, .02, .12, .4], [-.52, .1, .46, .42], [-.4, -.04, -.6, .4], [.34, .16, -.56, .42], [.24, .08, .66, .38]];
+function sharedAssets(cardCount, detail, vase = false) {
+  const key = `${cardCount}:${detail}:${vase}`;
   if (shared.has(key)) return shared.get(key);
-  const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 1, detail ? 6 : 4);
-  trunkGeo.translate(0, 0.5, 0);
-  const wood = [trunkGeo];
-  for (let i = 0; detail && i < 3; i++) {
-    // Branch ends are enclosed by trunk/canopy; omitting caps halves their cost.
-    const branch = new THREE.CylinderGeometry(0.035, 0.11, 1, 3, 1, true);
-    branch.translate(0, 0.5, 0);
-    branch.rotateZ(-0.9);
-    branch.scale(1.05, 0.36, 1.05);
-    branch.rotateY(i / 3 * Math.PI * 2);
-    branch.translate(0, 0.65, 0);
-    wood.push(branch);
-  }
+  const wood = [];
+  /** galho curvo e afinado pelos pontos `path`, com o raio de cada um: anéis ligados, casca em volta (u) e ao longo (v) */
+  const limb = (path, radii, sides) => {
+    const pts = path.map((p) => new THREE.Vector3(...p)), curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), n = Math.ceil((pts.length - 1) * (sides > 6 ? 1.5 : 1)), pos = [], nor = [], uv = [], idx = [], t = new THREE.Vector3(), u = new THREE.Vector3(), w = new THREE.Vector3(), c = new THREE.Vector3(); let along = 0, last = null, lastR = radii[0];
+    for (let i = 0; i <= n; i++) {
+      const k = i / n * (pts.length - 1), j = Math.min(pts.length - 2, Math.floor(k)), r = radii[j] + (radii[j + 1] - radii[j]) * (k - j);
+      curve.getPoint(i / n, c); curve.getTangent(i / n, t); if (sides > 6) t.set(0, 1, 0);   // (o tronco tem anéis sempre deitados: a base larga não se dobra)
+      w.set(0, 0, 1).cross(t).normalize(); if (!w.lengthSq()) w.set(1, 0, 0); u.copy(t).cross(w);
+      if (last) along += last.distanceTo(c) + (sides > 6 ? Math.abs(r - lastR) * .8 : 0); lastR = r; last = c.clone();
+      for (let s = 0; s <= sides; s++) {
+        // tronco com nervuras largas, e não um cano: o raio varia em volta
+        const a = s / sides * Math.PI * 2, bump = sides > 6 ? 1 + .09 * Math.sin(a * 3 + 1) + .05 * Math.sin(a * 5) : 1, x = Math.cos(a) * r * bump, z = Math.sin(a) * r * bump;
+        pos.push(c.x + w.x * x + u.x * z, c.y + w.y * x + u.y * z, c.z + w.z * x + u.z * z); nor.push(w.x * Math.cos(a) + u.x * Math.sin(a), w.y * Math.cos(a) + u.y * Math.sin(a), w.z * Math.cos(a) + u.z * Math.sin(a)); uv.push(s / sides * Math.max(1, Math.round(r * 9)), along * 3);
+      }
+      if (i) for (let s = 0; s < sides; s++) { const p = (i - 1) * (sides + 1) + s, q = p + sides + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+    }
+    const g = new THREE.BufferGeometry(); for (const [name, list, size] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]]) g.setAttribute(name, new THREE.Float32BufferAttribute(list, size)); g.setIndex(idx); wood.push(g);
+  };
+  if (vase) {
+    // tronco que logo se abre em pernadas quase em pé, cada uma com um garfo no alto
+    limb([[0, 0, 0], [.01, .035, 0], [.03, .14, .01], [.02, .3, 0]], [.40, .28, .235, .20], 8);
+    for (let k = 0; k < 8; k++) {
+      const a = k * 2.4 + .3, c = Math.cos(a), s = Math.sin(a), lean = k ? .5 + (k * 37 % 10) / 11 : .08, y = .2 + (k * 3 % 4) * .025, sway = (k % 2 ? 1 : -1) * .09, elbow = [c * lean * .5 - s * sway, .62, s * lean * .5 + c * sway], tip = [c * lean * 1.15, 1.04, s * lean * 1.15];
+      limb([[c * .05, y, s * .05], [c * lean * .2 + s * sway * .4, .4, s * lean * .2 - c * sway * .4], elbow, tip], [.115, .095, .068, .028], 4);
+      limb([elbow, [c * lean * 1.05 - s * .2, .82, s * lean * 1.05 + c * .2], [c * lean * 1.5 - s * .34, 1.0, s * lean * 1.5 + c * .34]], [.05, .034, .016], 3);
+    }
+  } else if (detail) {
+    // tronco com a base alargada que se abre em pernadas tortas, como as sibipirunas e tipuanas da matriz
+    limb([[0, 0, 0], [.01, .045, .01], [.05, .2, .02], [.0, .36, .05], [.03, .5, .02]], [.42, .29, .225, .195, .17], 8);
+    for (const [x, z, y, s] of [[.95, .22, 1.04, .1], [-.72, .62, 1.0, -.12], [-.2, -.95, 1.02, .09], [.3, .75, 1.06, -.08]]) {
+      const mid = [x * .46 - z * s, .72, z * .46 + x * s];
+      limb([[.03, .42, .02], [x * .16 + z * s, .55, z * .16 - x * s], mid, [x, y, z]], [.125, .10, .072, .03], 4);
+      limb([mid, [x * .8 + z * .28, .88, z * .8 - x * .28], [x * 1.05 + z * .5, 1.02, z * 1.05 - x * .5]], [.052, .034, .015], 3);
+    }
+    limb([[.03, .46, .02], [.09, .74, -.03], [.06, 1.08, .06]], [.14, .09, .04], 5);
+  } else limb([[0, 0, 0], [.04, .4, .02], [0, 1, 0]], [.24, .17, .11], 4);
   const assets = {
-    trunkGeo: mergeGeometries(wood), crownGeo: detail ? createCanopyCrown(cardCount) : createFoliageCloud(cardCount),
+    trunkGeo: mergeGeometries(wood), crownGeo: detail ? createCanopyCrown(cardCount, 1, vase ? { seed: 77, lobes: VASE_LOBES } : {}) : createFoliageCloud(cardCount),
     farTrunk: new THREE.CylinderGeometry(0.14, 0.22, 1, 4, 1, true).translate(0, 0.5, 0),
-    farGeo: detail ? createCanopyCrown(16, 0) : null,
-    trunkMat: new THREE.MeshStandardMaterial({ color: 0x796856, roughness: 1 }),
+    farGeo: detail ? createCanopyCrown(vase ? 20 : 14, -1, { seed: 77, lobes: vase ? VASE_LOBES : LOBES.slice(0, 4) }) : null, shadeGeo: detail ? createCanopyCrown(vase ? 26 : 18, 0, { bare: true, ...(vase && { lobes: VASE_LOBES }) }) : null,
+    trunkMat: barkMaterial(vase ? 0xd8cfc2 : 0xf0e4d2),
     crownMat: createFoliageMaterial({ vertexColors: detail }),
+    shadeMat: detail ? createFoliageShade() : null,
     soilGeo: new THREE.BoxGeometry(1.0, 0.06, 1.0),
     soilMat: new THREE.MeshStandardMaterial({ color: 0x493b2c, roughness: 1 }),
   };
@@ -101,19 +129,32 @@ function sharedAssets(cardCount, detail) {
   return assets;
 }
 
-const GREENS = ['#35642d', '#3d6d30', '#2d5829', '#477634', '#274f27', '#446a2d', '#557b36'].map((c) => new THREE.Color(c));
+/** casca: textura e relevo próprios, repetidos em metros do mundo ao longo do tronco (cada árvore tem uma altura) */
+function barkMaterial(color) {
+  const { map, normalMap } = bark(), material = new THREE.MeshStandardMaterial({ color: map ? color : 0x857a69, roughness: 1 });
+  if (!map) return material;
+  material.map = map; material.normalMap = normalMap; material.normalScale.set(1.1, 1.1);
+  material.onBeforeCompile = (shader) => { shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+    #ifdef USE_INSTANCING
+      float barkAlong = length(instanceMatrix[1].xyz) * .16; vMapUv.y *= barkAlong; vNormalMapUv.y *= barkAlong;
+    #endif`); };
+  material.customProgramCacheKey = () => 'casca-v1';
+  return material;
+}
+
+const GREENS = ['#4d6b33', '#587639', '#435f2e', '#63803d', '#3b552b', '#6d8842', '#566f30'].map((c) => new THREE.Color(c));
 const IPE = new THREE.Color('#d9579a'); // ipê-rosa florido
 
 /**
  * trees: [{ x, z, s (escala), r (rotação), v (0..1 variação), pink?, copa? (raio), tronco? (altura) }]
  * As copas do campus têm uma versão leve para longe; root.userData.updateLod(posição) alterna por bloco.
- * instâncias agrupadas diretamente em blocos de 125 m (frustum culling por bloco)
+ * instâncias agrupadas diretamente em blocos de 84 m (125 m nas árvores simples) (frustum culling por bloco)
  */
-export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = false, farOnly = false, sidewalkHeightAt } = {}) {
+export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = false, farOnly = false, vase = false, sidewalkHeightAt } = {}) {
   if (farOnly) detail = true;   // só a copa leve e um tronco simples: vizinhança
-  const cardCount = quality === 'low' ? (detail ? 32 : 16) : quality === 'med' ? (detail ? 40 : 18) : (detail ? 56 : 20);
-  const { trunkGeo, crownGeo, farGeo, farTrunk, trunkMat, crownMat, soilGeo, soilMat } = sharedAssets(cardCount, detail);
-  const block = farOnly ? 260 : 125, chunks = new Map(), beds = [];
+  const cardCount = (quality === 'low' ? (detail ? 40 : 16) : quality === 'med' ? (detail ? 64 : 18) : (detail ? 84 : 20)) * (vase ? 1.4 : 1);
+  const { trunkGeo, crownGeo, farGeo, shadeGeo, farTrunk, trunkMat, crownMat, shadeMat, soilGeo, soilMat } = sharedAssets(cardCount, detail, vase);
+  const block = farOnly ? 260 : detail ? 84 : 125, chunks = new Map(), beds = [];
   for (const t of trees) {
     const k = Math.floor(t.x / block) + ',' + Math.floor(t.z / block);
     if (!chunks.has(k)) chunks.set(k, []);
@@ -131,14 +172,15 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
     list.forEach((t, i) => {
       const walkY = heights[i];
       const y = Number.isFinite(walkY) ? walkY : terrain.heightAt(t.x, t.z);
-      const h = t.tronco ?? 2.4 * t.s, cr = t.copa ?? 2.15 * t.s, girth = t.copa ? .8 + t.copa * .1 : t.s;
-      const flat = detail ? .62 + t.v * .22 : .75 + t.v * .25;
-      m.compose(p.set(t.x, y - 0.2, t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.r), sc.set(girth, h + 0.2 + cr * .25, girth));
+      const h = t.tronco ?? 2.4 * t.s, cr = t.copa ?? 2.15 * t.s, girth = t.copa ? .8 + t.copa * .13 : t.s;
+      const flat = t.forma ?? (detail ? .62 + t.v * .22 : .75 + t.v * .25);   // (`forma`: altura da copa em relação ao raio)
+      m.compose(p.set(t.x, y - 0.2, t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.r), sc.set(girth, h + 0.2 + cr * (detail ? .25 + flat * .3 : .25), girth));
       trunk.setMatrixAt(i, m);
       m.compose(p.set(t.x, y + h + cr * (detail ? flat * .72 : .55), t.z), q, sc.set(cr * (1.05 + t.v * 0.2), cr * flat, cr));
       crown.setMatrixAt(i, m);
       if (t.pink) col.copy(IPE).offsetHSL(0, 0, (t.v - 0.5) * 0.08);
-      else col.copy(GREENS[Math.min(GREENS.length - 1, Math.floor(t.v * GREENS.length))]).offsetHSL(0, 0, (t.v - 0.5) * 0.06);
+      else if (t.roxa) col.set('#4d4238').offsetHSL(0, 0, (t.v - 0.5) * 0.05);   // folhagem arroxeada
+      else col.copy(GREENS[Math.min(GREENS.length - 1, Math.floor(t.v * GREENS.length))]).offsetHSL(0, 0, (t.v - 0.5) * 0.06 - 0.025);
       crown.setColorAt(i, col);
     });
     trunk.computeBoundingSphere();
@@ -146,8 +188,7 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
     // The campus retains detailed wood and sun shadows; the surrounding city
     // uses compact silhouettes and no extra forest shadow passes.
     trunk.castShadow = detail && !farOnly;
-    // Leaf cards shade their own cores in the shader, avoiding a second forest
-    // draw for every shadow cascade and preserving the mobile quality budget.
+    // A copa cheia não projeta sombra: quem projeta é a versão leve dela (copas-sombra, abaixo).
     crown.castShadow = false;
     trunk.name = 'troncos';
     crown.name = 'copas';
@@ -162,7 +203,17 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
       const stem = new THREE.InstancedMesh(farTrunk, trunkMat, list.length);
       stem.instanceMatrix = trunk.instanceMatrix; stem.boundingSphere = trunk.boundingSphere;
       stem.name = 'troncos-longe'; stem.visible = false; stem.userData.spatiallyPartitioned = true;
-      root.add(far, stem); lod.push({ near: [crown, trunk], far: [far, stem], sphere: crown.boundingSphere });
+      const near = [crown, trunk];
+      if (quality !== 'low') {
+        // sombra rendilhada das copas: a versão leve, só no passe de sombra e só nos blocos de perto
+        const shade = new THREE.InstancedMesh(shadeGeo, shadeMat, list.length);
+        shade.instanceMatrix = crown.instanceMatrix; shade.boundingSphere = crown.boundingSphere;
+        shade.name = 'copas-sombra'; shade.castShadow = true;
+        // (nenhuma instância no passe de cor: a malha só existe para o mapa de sombra)
+        shade.onBeforeShadow = () => { shade.count = list.length; }; shade.onBeforeRender = () => { shade.count = 0; }; shade.userData.spatiallyPartitioned = true;
+        root.add(shade); near.push(shade);
+      }
+      root.add(far, stem); lod.push({ near, far: [far, stem], sphere: crown.boundingSphere });
     }
   }
   // canteiros da calçada: poucos triângulos, uma chamada só
@@ -173,7 +224,7 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
     soil.name = 'canteiros-quadrados-arvores'; soil.receiveShadow = true; soil.userData.spatiallyPartitioned = true;
     soil.computeBoundingSphere(); root.add(soil);
   }
-  root.userData.updateLod = (position, reach = quality === 'low' ? 60 : quality === 'med' ? 95 : 150) => {
+  root.userData.updateLod = (position, reach = quality === 'low' ? 52 : quality === 'med' ? 78 : 135) => {
     for (const { near, far, sphere: s } of lod) {
       const away = Math.hypot(s.center.x - position.x, s.center.y - position.y, s.center.z - position.z) - s.radius;
       for (const mesh of far) mesh.visible = away > reach;
@@ -185,15 +236,15 @@ export function makeTreeMeshes(trees, terrain, { quality = 'high', detail = fals
 
 /** palmeiras-imperiais (tronco alto e fino + leque de folhas) */
 export function makePalmMeshes(palms, terrain) {
-  const trunkGeo = new THREE.CylinderGeometry(0.17, 0.24, 1, 7);
+  const trunkGeo = new THREE.CylinderGeometry(0.15, 0.23, 1, 8, 1, true);
   trunkGeo.translate(0, 0.5, 0);
   // Frondes arqueadas e folíolos abertos, como as palmeiras dos jardins reais.
   const leaf = palmFrond();
   const leaves = [];
   for (let k = 0; k < 8; k++) { const g = leaf.clone(); g.rotateY((k / 8) * Math.PI * 2); leaves.push(g); }
   const crownGeo = mergeLeaves(leaves);
-  const trunk = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x9a9184, roughness: 0.9 }), palms.length);
-  const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x4f8a32, roughness: 0.9, flatShading: true, side: THREE.DoubleSide }), palms.length);
+  const trunk = new THREE.InstancedMesh(trunkGeo, barkMaterial(0xe2d6c4), palms.length);
+  const crown = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x5f7c34, roughness: 0.75, flatShading: true, side: THREE.DoubleSide }), palms.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   palms.forEach((pl, i) => {
     const y = terrain.heightAt(pl.x, pl.z);

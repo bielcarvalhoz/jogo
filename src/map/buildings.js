@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weathered } from '../shared/surfaces.js';
 import { facadeTexture, roofTexture } from '../shared/textures.js';
 import { mulberry32, hashString, pick } from '../shared/rng.js';
 import { ringArea, ringCentroid, isConvex, SpatialGrid, pointInPolygon } from '../shared/geo.js';
@@ -394,7 +395,7 @@ export function createBuildingBuilder(renderer, terrain, options = {}) {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
       geo.computeBoundingSphere();
-      mats[k] ||= new THREE.MeshStandardMaterial({ map: tex[k], vertexColors: true, ...matOpts[k] });
+      mats[k] ||= k === 'glass' ? new THREE.MeshStandardMaterial({ map: tex[k], vertexColors: true, ...matOpts[k] }) : weathered(new THREE.MeshStandardMaterial({ map: tex[k], vertexColors: true, ...matOpts[k] }));
       const mat = mats[k];
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = mesh.receiveShadow = true;
