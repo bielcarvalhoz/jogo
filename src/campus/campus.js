@@ -7,11 +7,13 @@ import { makeTreeMeshes, makePalmMeshes } from '../map/index.js';
 import { mulberry32 } from '../shared/rng.js';
 import { campusFacade, gateSignTexture, bradescoBannerTexture, buildCampusDetails } from './details.js';
 import { facadeProfile, referenceEntrance, rectifyReferenceFootprint, removeDuplicateCampusBarriers } from './reference.js';
+import { weathered } from '../shared/surfaces.js';
 import { createSidewalkTrees, mergePlainMeshes } from '../map/index.js';
-import { campusWallGeometry, wallHedgeGeometry, roughcastTexture } from './wall.js';
+import { campusWallGeometry, wallHedge, roughcastTexture } from './wall.js';
 import { buildCampusFoundations } from './access.js';
 import { buildCampusAmenities } from './amenities.js';
 import { prepareLandmarks, buildLandmarks } from './landmarks.js';
+import { ajustaCopas } from './chegada.js';
 import { prepareLeisure, buildLeisure } from './leisure.js';
 import { createRegionTest } from '../shared/regions.js';
 import { createModelSet, modelVolumes } from './models.js';
@@ -997,16 +999,14 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
       builder.addBarrier(w, WALL_H);
     }
     // (C.wallLevel: base do muro no nível da calçada da rua onde o lado de dentro foi rebaixado)
-    const wg = campusWallGeometry(C.walls, C.wallLevel ? (x, z) => C.wallLevel(x, z) ?? H(x, z) : H, WALL_H, .24, (C.portarias || []).map((P) => ({ x: P.frame.x, z: P.frame.z, r: 62 })));
-    const wall = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ map: roughcastTexture(renderer), vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, shadowSide: THREE.BackSide }));
+    const wg = campusWallGeometry(C.walls, C.wallLevel ? (x, z) => C.wallLevel(x, z) ?? H(x, z) : H, WALL_H, .24, (C.portarias || []).map((P) => ({ x: P.frame.x, z: P.frame.z, r: P.muroBranco ?? 62 })));
+    const wall = new THREE.Mesh(wg, weathered(new THREE.MeshStandardMaterial({ map: roughcastTexture(renderer), vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, shadowSide: THREE.BackSide })));
     wall.castShadow = wall.receiveShadow = true;
     wall.name = 'muro-campus';
     root.add(wall);
     // cerca viva por cima do muro onde há terreno livre do lado de dentro (nunca no trecho branco das portarias)
-    const hedge = new THREE.Mesh(wallHedgeGeometry(C.walls, H, { height: WALL_H, inside: (x, z) => C.inRegion(x, z, 0),
-      free: (x, z) => C.inRegion(x, z, .3) && !C.insideSolid(x, z, .7) && C.RI.clearance(x, z).d > 1.6 && ![...(C.portarias || []), C.vilaYara, C.goiabinha, C.pedestrianGate].some((P) => P && Math.hypot(x - P.frame.x, z - P.frame.z) < (P.pistas ? 62 : 16)) }),
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, side: THREE.DoubleSide }));
-    hedge.castShadow = hedge.receiveShadow = true; hedge.name = 'cerca-viva-muro'; root.add(hedge);
+    root.add(wallHedge(C.walls, H, { height: WALL_H, inside: (x, z) => C.inRegion(x, z, 0),
+      free: (x, z) => C.inRegion(x, z, .3) && !C.insideSolid(x, z, .7) && C.RI.clearance(x, z).d > 1.6 && ![...(C.portarias || []), C.vilaYara, C.goiabinha, C.pedestrianGate].some((P) => P && Math.hypot(x - P.frame.x, z - P.frame.z) < (P.pistas ? 62 : 16)) }));
   }
 
   // ---------------------------------------------------- portarias e portões
@@ -1133,6 +1133,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
   C.palms.push(...landmarks.palms.filter(t=>!C.detailOccupied(t.x,t.z)));
   C.streetTreeCount=C.trees.filter(t=>t.sidewalk).length;
   growCanopy(C.trees,{blocked:(x,z,r)=>C.insideSolid(x,z,r)});
+  ajustaCopas(C);
   function pedestrianGate(g) {
     // guarita de pedestres junto ao vão do muro (lado de dentro)
     // (g.built: portaria levantada em campo, construída em portaria-pedestres.js — aqui só o rótulo)
@@ -1182,7 +1183,13 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
   }
 
   // ---------------------------------------------------- árvores, palmeiras, macacos
-  const trees = makeTreeMeshes(C.trees, terrain, { quality, detail: true, sidewalkHeightAt: roads?.sidewalkHeightAt });
+  // sub-bosque: as moitas usam só a copa leve, numa malha à parte
+  const moitas = C.trees.filter((t) => t.moita); C.trees = C.trees.filter((t) => !t.moita);
+  if (moitas.length) { const bush = makeTreeMeshes(moitas, terrain, { farOnly: true }); bush.name = 'sub-bosque'; bush.userData.noPaintball = true; root.add(bush); }
+  const forest = (list, vase) => makeTreeMeshes(list, terrain, { quality, detail: true, vase, sidewalkHeightAt: roads?.sidewalkHeightAt });
+  const tall = C.trees.filter((t) => t.vaso), trees = forest(C.trees.filter((t) => !t.vaso), false);
+  // árvores altas de pernadas em pé: outra forma, mesma troca de nível
+  if (tall.length) { const vase = forest(tall, true), base = trees.userData.updateLod; vase.name = 'arvores-altas'; vase.userData.noPaintball = true; root.add(vase); trees.userData.updateLod = (...a) => { base(...a); vase.userData.updateLod(...a); }; }
   trees.name = 'arvores-campus';
   let lodFrame = 0;
   trees.userData.noPaintball=true;
@@ -1222,6 +1229,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
     sp.center.set(0.5, 0);
     sp.position.set(l.x, l.y, l.z);
     sp.visible = false;
+    if (l.text.startsWith('🚧') || l.text.includes('Agência')) sp.userData.fadeNear = 48;
     return sp;
   });
 
@@ -1234,6 +1242,7 @@ export function buildCampus(C, { scene, renderer, terrain, world, roads, rendere
       a.angle += (target - a.angle) * Math.min(1, dt * 3);
       a.arm.rotation.z = a.angle;
     }
+    landmarks.plan.painel?.update(t, eye);
     monkeys?.update(t);
     flags.forEach((f) => { f.rotation.y = f.userData.base + Math.sin(t * 2.2 + f.userData.ph) * 0.25; });
   }

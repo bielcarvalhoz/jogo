@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundDetail } from '../shared/surfaces.js';
 import { pointInPolygon, SpatialGrid, distToSegment } from '../shared/geo.js';
 import { resampleRoad } from '../shared/road-geometry.js';
 import { simplifiedGrid } from './tiles.js';
@@ -160,7 +161,7 @@ export function createTerrain(data, proj) {
 
   // `pinned(x, z)` -> cota fixa (ou undefined): nós de via dentro de platôs de projeto. Os demais
   // nós se ajustam a eles respeitando a rampa máxima.
-  function gradeCorridors(roads, { sidewalk = 2.5, band = 18, maxAdjustment = Infinity, maxGrade = .12, preserve = [], profileOnly = false, reuseProfiles = false, pinned = null } = {}) {
+  function gradeCorridors(roads, { sidewalk = 2.5, band = 18, maxAdjustment = Infinity, maxGrade = .12, preserve = [], profileOnly = false, reuseProfiles = false, pinned = null, together = null } = {}) {
     const grid = new SpatialGrid(24);
     const nodes = new Map(), edges = [], samples = new Map();
     const ordered = [...roads].sort((a, b) => String(a.id || JSON.stringify(a.pts)).localeCompare(String(b.id || JSON.stringify(b.pts))));
@@ -182,6 +183,13 @@ export function createTerrain(data, proj) {
       }
       samples.set(r, profile);
       for (let i = 1; i < profile.length; i++) edges.push({ a: profile[i - 1], b: profile[i], limit: maxGrade * Math.hypot(profile[i].x - profile[i - 1].x, profile[i].z - profile[i - 1].z) });
+    }
+    // `together(x, z)`: vias que saem do mesmo nó e seguem lado a lado sobem juntas: sem isso a do lado fica um degrau acima, no ar.
+    const arms = new Map();
+    for (const profile of samples.values()) profile.forEach((node, i) => { if (node.count < 2 || !together?.(node.x, node.z)) return; if (!arms.has(node)) arms.set(node, []); for (const s of [-1, 1]) { const arm = []; for (let k = i + s; k >= 0 && k < profile.length && arm.length < 18; k += s) arm.push(profile[k]); if (arm.length) arms.get(node).push(arm); } });
+    for (const list of arms.values()) for (let p = 0; p < list.length; p++) for (let q = p + 1; q < list.length; q++) for (const a of list[p]) for (const b of list[q]) {
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (a !== b && d < 12) edges.push({ a, b, limit: .012 * d });
     }
     for (const node of nodes.values()) {
       node.y = node.sum / node.count;
@@ -430,7 +438,7 @@ export function createTerrain(data, proj) {
     const covered = holes.map(detailCells);
     const geo = gridGeometry(pos, uv, nx, ny, H, tolerance, (i, j) => covered.some((c) => i >= c.i0 && i < c.i1 && j >= c.j0 && j < c.j1));
 
-    const mat = new THREE.MeshStandardMaterial({ map: groundTexture, roughness: 0.95, metalness: 0 });
+    const mat = groundDetail(new THREE.MeshStandardMaterial({ map: groundTexture, roughness: 0.95, metalness: 0 }));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     mesh.name = 'terreno';
@@ -458,7 +466,7 @@ export function createTerrain(data, proj) {
       }
     const geo = gridGeometry(pos, uv, cw, chh, (i, j) => H(i0 + i, j0 + j), tolerance);
     texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    const mesh = new THREE.Mesh(geo, groundDetail(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
     mesh.receiveShadow = true;
     mesh.name = 'terreno-detalhe-campus';
     return mesh;

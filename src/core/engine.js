@@ -35,7 +35,7 @@ export function createEngine({ quality, container, isIdle = () => false }) {
   const envScene = new THREE.Scene();
   {
     const g = new THREE.SphereGeometry(100, 32, 16);
-    const top = new THREE.Color(0x5f8fca), hor = new THREE.Color(0xd4dde4), bot = new THREE.Color(0x6e6352);
+    const top = new THREE.Color(0xa3acb8), hor = new THREE.Color(0xe2e0d8), bot = new THREE.Color(0x8a7d66);
     const cols = [];
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -50,18 +50,19 @@ export function createEngine({ quality, container, isIdle = () => false }) {
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
   pmrem.dispose();
   envScene.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
-  scene.environmentIntensity = 0.9;
+  scene.environmentIntensity = 0.88;
   scene.fog = new THREE.Fog(0xcbd8e2, quality.fog[0], quality.fog[1]);
 
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
+  const sun = new THREE.DirectionalLight(0xffe8c8, 3.55);
   sun.castShadow = true;
   const SH = quality.shadowExtent;
   Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 10, far: 1200 });
   sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.07;
+  // folga proporcional ao texel: sem ela as faces quase paralelas ao sol se riscam de sombra
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = Math.max(0.05, SH * 2 / quality.shadowMap * 0.9);
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x6a5a48, 0.25);
+  const hemi = new THREE.HemisphereLight(0xf2ece0, 0x9a8c76, 0.45);
   scene.add(hemi);
 
   // ---------------------------------------------------------------- sistemas e laço

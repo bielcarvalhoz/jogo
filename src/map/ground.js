@@ -7,25 +7,25 @@ import { mulberry32 } from '../shared/rng.js';
 
 const AREA_STYLE = {
   residential: '#a29d8f',
-  campus: '#63904a',
-  lawn: '#6f9f4f',
+  campus: '#6f8149',
+  lawn: '#7b9350',
   deck: '#d6c4a0',
   tennis: '#3f8a5c',
   retail: '#a8a29a',
   industrial: '#9a958d',
   school: '#b2a88e',
   plaza: '#bdb7aa',
-  parking: '#6b6c6f',
-  grass: '#6f9a45',
+  parking: '#86878a',
+  grass: '#7a9049',
   scrub: '#6a7a3d',
-  park: '#5e963c',
+  park: '#6c8a44',
   golf: '#6fa547',
   sports: '#8da078',
   playground: '#c6aa7a',
   pitch: '#4b8a38',
-  track: '#b4533a',
+  track: '#7f5452',
   court: '#b8643c',
-  wood: '#3f6a2b',
+  wood: '#5a5c38',
   water: '#2f6d9b',
   pool: '#39a3cf',
 };
@@ -77,7 +77,15 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
   g.lineCap = 'round';
 
   // áreas de uso do solo
-  for (const kind of AREA_ORDER)
+  const greenery = () => {
+    // gramado e chão de mata nunca são de uma cor só: manchas de capim claro, seco e de folha caída
+    if (s > 2.5) for (const [kinds, tones, seed] of [[['lawn', 'campus', 'grass'], ['rgba(150,160,84,.20)', 'rgba(66,92,38,.20)', 'rgba(150,128,84,.16)'], 5150], [['wood'], ['rgba(92,74,44,.26)', 'rgba(52,64,30,.28)', 'rgba(120,98,58,.16)'], 5151]]) {
+      g.fillStyle = g.createPattern(mottle(s, tones, seed), 'repeat');
+      for (const a of world.areas) if (kinds.includes(a.kind)) { pathRings(g, a.rings, s, P); g.fill('evenodd'); }
+    }
+  };
+  for (const kind of AREA_ORDER) {
+    if (kind === 'plaza') greenery();   // (por cima dos verdes e por baixo de pisos, quadras e pistas)
     for (const a of world.areas) {
       if (a.kind !== kind) continue;
       g.fillStyle = a.color || AREA_STYLE[kind];
@@ -122,6 +130,7 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
         g.stroke();
       }
     }
+  }
 
   // linhas extras pintadas no chão (vagas de estacionamento, marcações)
   for (const e of world.paintExtras || []) {
@@ -137,7 +146,7 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
   // rios e córregos a céu aberto
   for (const w of world.waterways) {
     g.strokeStyle = '#4d6538'; g.lineWidth = (w.w + 4) * s; pathLine(g, w.pts, P); g.stroke();
-    g.strokeStyle = '#2b5c80'; g.lineWidth = w.w * s; pathLine(g, w.pts, P); g.stroke();
+    g.strokeStyle = w.channel ? '#4a443b' : '#2b5c80'; g.lineWidth = w.w * s; pathLine(g, w.pts, P); g.stroke();
   }
 
   // calçadas sob as vias de carro (a pista em si é uma malha 3D por cima)
@@ -152,8 +161,10 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
     if (r.kind === 'service' || r.bridge) continue;
     g.lineWidth = (r.w + 4.6) * s; pathLine(g, r.pts, P); g.stroke();
   }
+  // áreas marcadas para ficar por cima da calçada pintada (`over`)
+  for (const a of world.areas) if (a.over) { g.fillStyle = a.color || AREA_STYLE[a.kind]; pathRings(g, a.rings, s, P); g.fill('evenodd'); }
   // asfalto também no chão (evita frestas nas bordas das malhas)
-  g.strokeStyle = '#4c4e52';
+  g.strokeStyle = '#787a7c';
   for (const r of carRoads) { if (r.bridge) continue; g.lineWidth = r.w * s; pathLine(g, r.pts, P); g.stroke(); }
 
   // caminhos de pedestre
@@ -189,6 +200,18 @@ export function paintGround(world, bounds, renderer, maxPx = 4096) {
   tex.minFilter = THREE.LinearMipmapLinearFilter;
 
   return { texture: tex, canvas: c, pxPerM: s };
+}
+
+/** ladrilho de ~48 m com manchas soltas, sem emenda aparente (as da borda se repetem do outro lado) */
+function mottle(s, tones, seed) {
+  const size = Math.round(48 * s), tile = document.createElement('canvas'), rnd = mulberry32(seed); tile.width = tile.height = size;
+  const g = tile.getContext('2d');
+  for (let i = 0; i < 420; i++) {
+    const x = rnd() * size, y = rnd() * size, r = (.35 + rnd() * 1.5) * s, flat = .4 + rnd() * .5, turn = rnd() * 3.14;
+    g.fillStyle = tones[Math.floor(rnd() * tones.length)];
+    for (const dx of x < r ? [0, size] : x > size - r ? [0, -size] : [0]) for (const dy of y < r ? [0, size] : y > size - r ? [0, -size] : [0]) { g.beginPath(); g.ellipse(x + dx, y + dy, r, r * flat, turn, 0, Math.PI * 2); g.fill(); }
+  }
+  return tile;
 }
 
 // ---------------------------------------------------------------- máscaras de ocupação

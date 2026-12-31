@@ -9,6 +9,7 @@ import { correctCampusTerrain, gradeCampusTerrain } from '../../src/campus/gradi
 import { planCampusAmenities } from '../../src/campus/amenities.js';
 import { prepareLandmarks, gradeLandmarks, buildLandmarks } from '../../src/campus/landmarks.js';
 import { planStairway, resolveStairway, stairwaySamples } from '../../src/campus/stairway.js';
+import { createPainelScreen } from '../../src/campus/painel-led.js';
 import { prepareAlley, planAlleyStair, nearestStreet } from '../../src/campus/prata-access.js';
 import { planLocomotive, yawFromBearing, TRACK } from '../../src/campus/locomotive.js';
 
@@ -142,7 +143,9 @@ test('every landmark floor is above the graded terrain and clear of trees', () =
   // testeiras de portaria, o atlas de texto de pista e a marca do totem da Wenceslau, o símbolo das
   // vagas, os degraus coloridos, o totem do Prata e a placa da Portaria Goiabinha. Mais o calçamento do CTI,
   // o letreiro dele, o versículo do Prédio Cristo, o nome no vidro do UniBrad e as placas da Vila Yara (testeira, marca, rua e texto de pista).
-  assert.ok(built.stats.triangles > 5000 && built.stats.meshes <= 32, `${built.stats.meshes} malhas`);
+  // Na chegada da Bussocaba, o concreto do passeio e um atlas (totem, placa e nomes da Agência); as cores lisas de piso dividem uma malha.
+  let leaves = 0; built.root.traverse((o) => { if (o.isMesh && /folhagem|mato/.test(o.name)) leaves++; });   // (a folhagem vai em blocos, para desenhar menos folhas de longe)
+  assert.ok(built.stats.triangles > 5000 && built.stats.meshes - leaves <= 33 && leaves < 30, `${built.stats.meshes} malhas, ${leaves} de folhagem`);
 });
 
 test('alley cut separates a retaining block from the building end and its stair fits the gap', () => {
@@ -281,6 +284,10 @@ test('Portaria Bussocaba is ONE double canopy over both carriageways, inside the
   // a ilha e a guarita não invadem as pistas
   for (const lane of P.lanes) { assert.ok(Math.abs(lane.s - P.ilha[0]) > 0); const [ix, iz] = P.at(P.ilha[0], P.ilha[1]), street = nearestStreet([lane.road], ix, iz, 40); assert.ok(street.d - lane.width / 2 > P.ilha[2] + .3, 'ilha da árvore sobre a pista'); }
   for (const s of built.solids.filter((q) => /portaria|guarita/.test(q.kind))) for (const p of s.rings[0]) { const street = nearestStreet(world.roads, ...p, 20); assert.ok(!street || street.d - street.road.w / 2 > .2, `${s.kind} no leito da via`); }
+  // laje e testeira retas: altura constante de ponta a ponta e a placa inteira na frente da laje mais alta
+  const slab = P.lajesRetas[0], [t0, t1, low, high] = P.testeiraReta;
+  for (const l of P.lajesRetas) assert.equal(l.length, 6, 'uma base e um topo só por laje');
+  assert.ok(t0 >= slab[0] && t1 <= slab[1] && low >= slab[4] && high <= slab[5], 'a placa cabe na frente da laje');
   assert.ok(built.solids.filter((q) => q.kind === 'pilar-portaria').length >= 3);
 });
 
@@ -448,10 +455,11 @@ test('pedestrian gate 07 (Goiabinha): door at street level, two turnstiles, ramp
 
 test('Balança lot is one open asphalt yard with the surveyed stalls, and the Balança facade is straight', () => {
   const { C, world, terrain, built } = actualLandmarks(), L = built.plan.lot, inLot = (x, z) => L.rings.some((ring) => pointInPolygon(x, z, [ring]));
-  // nenhuma via de carro por dentro do pátio (o OSM traçava corredores como ruas, com calçada)
+  // nenhuma via de carro por dentro do pátio (o OSM traçava corredores como ruas, com calçada); quem chega entra só o bastante para fechar a emenda
+  const nearEdge = (x, z) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => !inLot(x + Math.cos(k * Math.PI / 4) * 2.4, z + Math.sin(k * Math.PI / 4) * 2.4));
   for (const road of world.roads.filter((r) => r.kind !== 'foot' && r.highway === 'service' && !r.yard)) for (let i = 1; i < road.pts.length; i++) {
     const a = road.pts[i - 1], b = road.pts[i];
-    for (const t of [.25, .5, .75]) assert.ok(!inLot(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), road.id + ' atravessa o pátio');
+    for (const t of [.25, .5, .75]) { const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; assert.ok(!inLot(...p) || nearEdge(...p), road.id + ' atravessa o pátio'); }
   }
   assert.ok(L.removedRoads >= 3);
   // ...mas a rua rente ao muro continua inteira, da portaria de pedestres até sair atrás do Balança
@@ -510,4 +518,16 @@ test('hillside buildings: the ground in front of Cinza, Verde, Marrom and UniBra
       assert.ok(drop > -.05 && drop < .6, `${b.name}: chão ${drop.toFixed(2)} m abaixo da rua`);
     }
   }
+});
+
+test('street kiosk follows the kerb with a free sidewalk along its whole front, and the LED totem stands alone on the lawn', () => {
+  const { C, built } = actualLandmarks(), { P, S } = C.chegada, K = S.quiosque, kerb = (u) => S.at(u, S.half);
+  const axis = [Math.cos(K.f.yaw), -Math.sin(K.f.yaw)], a = kerb(K.u - K.L / 2), b = kerb(K.u + K.L / 2), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  assert.ok(Math.abs((axis[0] * (b[0] - a[0]) + axis[1] * (b[1] - a[1])) / l) > .999, 'paralela à guia');
+  const box = built.solids.find((s) => s.kind === 'quiosque-rua').rings[0];
+  for (const p of box) { let d = Infinity; for (let u = K.u - 12; u < K.u + 12; u += .2) { const q = kerb(u); d = Math.min(d, Math.hypot(p[0] - q[0], p[1] - q[1])); } assert.ok(d >= P.quiosque.livre - .12, `calçada livre de ${d.toFixed(2)} m`); }
+  const [x, z] = C.esquina.painel, near = (list, r) => list.filter((q) => Math.hypot((q.x ?? q[0]) - x, (q.z ?? q[1]) - z) < r).length;
+  assert.equal(near(C.esquina.postes, 15) + near(C.esquina.arvores, 6), 0, 'nada perto do totem de tela');
+  const screen = createPainelScreen({ x, y: 7, z, yaw: 0 });
+  assert.ok(screen.ads >= 3 && screen.mesh.geometry.attributes.position.count === 2 * (6 + 28 * 3), 'tela e relógio dos dois lados');
 });

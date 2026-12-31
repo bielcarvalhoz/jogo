@@ -64,6 +64,18 @@ Regra do módulo: toda calçada termina noutra calçada, numa faixa de pedestres
 
 Correção de leitura: o “bloco dos fundos de telhado escuro” da recepção, modelado numa versão anterior, era a **sombra da cobertura** na vista de topo — foi removido.
 
+### Chegada e esquina de dentro (12/2026)
+
+O ponto onde os jogadores nascem, refeito pelo Street View (jul/2017 a fev/2024), por vistas de topo do Google Earth (mai/2024) e por vídeos públicos do campus. Tudo serviu **só de comparação**: nenhuma imagem está no repositório. As medidas ficam na feição `landmark` da portaria (`scripts/build-campus.mjs`).
+
+- **Portaria** (`portaria.js`): duas lajes retas de altura constante (`lajesRetas`), a da direita mais alta e a da esquerda passando por baixo dela, pórticos a 8,6 m, testeira plana e retangular (`testeiraReta`), recepção e guarita brancas com vidros, portões recolhidos, ilha com duas árvores e abrigo de táxi. O cinza sob a testeira nas fotos é o forro visto de baixo, não a frente: a medida cruza fotos de dois pontos da rua. A rua tem 14,6 m (`ruaReal`) e abre para o lado do ribeirão a sudoeste (`ruaDesvio`).
+- **Rua** (`chegada.js`): passeio de concreto com faixa de tijolo, motos, quiosque vermelho, muro branco recuado, linhas vermelhas da faixa exclusiva, defensa metálica, gramado, Ribeirão Bussocaba em canal de concreto com vigas e as duas torres da outra margem. A frente da Agência fica fora do muro, com o painel azul, o vermelho e os letreiros.
+- **Esquina** (`esquina.js`): largo bege, canteiro com o totem, gramado estreito com árvores de copa alta, grade verde sobre mureta branca na curva da pista (com passagem) e a ladeira com sub-bosque fechado. A rua interna passa pelo eixo medido (`nosInternos`).
+- **Totem de tela** (`painel-led.js`): no meio do gramado, sem nada perto; o ponto exato é aproximado. Desenho das fotos públicas do fabricante (tela em pé num poste só, relógio redondo e arco); medidas estimadas pelo módulo de 1,28 × 1,92 m. As propagandas são desenhos próprios, só com o nome.
+- **Banca** (`chegada.js`): paralela à guia, com 2,5 m de passeio livre na frente toda e o muro contornando por trás.
+- **Vias** (`vias.js`): curvas suaves pelos nós do OSM no lado da chegada e cantos arredondados em todos os encontros internos.
+- **Estimado:** nenhuma foto pública mostra a esquina do meio da rua. O lugar do totem vem da sombra dele na vista de topo; o texto e a altura seguem os outros totens do campus.
+
 Ainda diferente do local: a rua interna tem 4,5 m no jogo (cerca de 9 m no local), então a faixa de pedestres de dentro tem ~10 m em vez de ~17 m; as faixas das bocas ficam atravessadas no meio-fio da rua do jogo (o eixo do OSM não coincide com o leito real em ±1 m); a ilha da árvore tem a ponta do lado da rua escondida pela copa nas imagens (contorno estimado); e o fechamento do lado da Agência é um muro (no local a Agência tem frente aberta para a rua, com rampa rente à fachada).
 
 ## Portaria Wenceslau Brás (10/2026)

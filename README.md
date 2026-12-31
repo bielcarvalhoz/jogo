@@ -10,7 +10,7 @@ O polígono oficial do bairro no OSM (`place=quarter`, way 156528061, o núcleo 
 o centro do mapa, mais o entorno: Shopping União, Terminal Amador Aguiar (Vila Yara),
 São Francisco Golf Club, Pátio Osasco e a Av. dos Autonomistas.
 
-O **núcleo Cidade de Deus (matriz do Bradesco)** é modelado à mão, em estilo cartoon/pixel:
+O **núcleo Cidade de Deus (matriz do Bradesco)** é modelado à mão, em estilo semirrealista:
 portarias (guarita, marquise, placa e cancela que abre quando você chega perto) — as de **Bussocaba**
 e **Wenceslau Brás** levantadas peça por peça nas fotos do local —, muro na divisa,
 Prédio Prata (com o obelisco), Prédio Rubi, prédio do heliponto, Prédio Azul, Verde, Cinza,
@@ -65,7 +65,8 @@ A música original dos menus e os efeitos de navegação/paintball usam Web Audi
 | `1`–`7` | teletransporte fora do multiplayer (as 3 portarias do campus e outros lugares) |
 | `P` | liga/desliga os prédios procedurais |
 | `B` / `L` | limite do bairro / placas |
-| `T` | acenar na sala; fora dela, visual cartoon (padrão) / realista |
+| `T` | acenar na sala |
+| `K` | visual semirrealista (padrão) / cartoon, fora da sala |
 | `Y` | no treino, marcar destino dos zumbis |
 | `V` | modo pixel (baixa resolução, estilo retrô) |
 
@@ -95,7 +96,9 @@ A música original dos menus e os efeitos de navegação/paintball usam Web Audi
    geometria e textura próprias. As malhas dos prédios saem de `scripts/blender/` (veja
    [docs/campus-reference.md](docs/campus-reference.md)). Erro típico de posição: 5–15 m. Nomes de prédios sem identificação
    pública ficaram sem nome. Correção sobre o OSM: o "lago" ao lado da pista hoje é gramado.
-8. `src/core/style.js` converte os materiais para sombreamento cartoon (toon) e faz o modo pixel.
+8. `src/core/style.js` alterna entre o visual semirrealista (padrão) e o sombreamento cartoon (toon).
+   As superfícies são procedurais: `src/shared/surfaces.js` (casca, placas, asfalto, desgaste e grama do
+   chão) e `src/map/foliage.js` (folhas, copas, arbustos e cercas vivas).
 
 ## Estrutura (módulos)
 

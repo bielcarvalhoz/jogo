@@ -50,7 +50,7 @@ export function prepareVilaYara(mark, world, C) {
   (world.sidewalkVoids ||= []).push([V.at(r0, .5), V.at(b + 3.4, .5), V.at(b + 3.4, -17), V.at(r0, -17)]);
   (C.wallOpenings ||= []).push({ a: V.at(r0 + .1, 0), b: V.at(end - .1, 0), r: .3 });
   (C.sealLines ||= []).push([V.at(r0 - .2, 0), V.at(end, 0)]);
-  world.areas.push({ id: 'cdd/portaria', tags: {}, kind: 'parking', rings: [[V.at(a, -9), V.at(b, -9), V.at(b, 8), V.at(a, 8)]], color: '#4a4c50', plain: true });
+  world.areas.push({ id: 'cdd/portaria', tags: {}, kind: 'parking', rings: [[V.at(a, -9), V.at(b, -9), V.at(b, 8), V.at(a, 8)]], color: '#797b7d', plain: true });
   // cancelas nas duas pistas (campus.js desenha os braços e os faz subir)
   const [ix, iz] = V.at(0, 1), [ox, oz] = V.at(0, 0), [gx, gz] = V.at((a + b) / 2, 0), vIn = V.cancelaV;
   const bars = V.cancelas.map(([s0, s1, out]) => { const [x, z] = V.at(s0, vIn), [ex, ez] = V.at(s1, vIn), len = Math.hypot(ex - x, ez - z); return { x, z, hx: (ex - x) / len, hz: (ez - z) / len, len, exit: !!out }; });

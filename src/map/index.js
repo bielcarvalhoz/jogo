@@ -31,6 +31,7 @@ export { createBuildingBuilder, specFromOsm, PALETTE } from './buildings.js';
 export { makeTreeMeshes, makePalmMeshes } from './vegetation.js';
 export { createWaterMaterial, createSidewalkTrees, buildCampusGrass, createFoliageCloud, createFoliageMaterial } from './nature.js';
 export { ROAD_CLASSES } from './world.js';
+export { leafVolumes } from './foliage.js';
 export { tileStaticMeshes, mergePlainMeshes } from './tiles.js';
 
 /** baixa o GeoJSON do OSM e a grade de relevo */

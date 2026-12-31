@@ -21,10 +21,10 @@ import { yawFromBearing } from './locomotive.js';
 // Medidas: vistas de topo do Google Earth com a grade do jogo; desenho das pistas, entradas de
 // pedestres e equipamentos: fotos aéreas e de rua enviadas pelo usuário.
 
-const RED = '#c8102e', SLAB = '#d9d5cb', WHITE = '#f4f3ef', DARK = '#2a2f35', HEDGE = '#3f7d3a', CURB = '#cfc9bc', ISLAND = '#bdb7aa', GREY = '#8d9398', STEP = '#8f8672', NOSE = '#6a6d70';
+const RED = '#c8102e', SLAB = '#d9d5cb', WHITE = '#f4f3ef', DARK = '#2a2f35', HEDGE = '#3f7d3a', CURB = '#cfc9bc', ISLAND = '#bdb7aa', GREY = '#8d9398', STEP = '#8f8672', NOSE = '#6a6d70', SOFFIT = '#c3c4c1', JOINT = '#b9b8b2';
 const ASPHALT = 'asphalt', STREET = 'asphalt-street', GROUND = 'asphalt-ground', PAVING = 'pavement', PAINT = 'paint', KERB = ['#e6e3d9', '#4b4b48'];
 /** cor do chão pintado por baixo de cada asfalto (ground.js), para nenhuma fresta destoar */
-const UNDER = { [ASPHALT]: '#55575a', [STREET]: '#4a4c50' };
+const UNDER = { [ASPHALT]: '#7d7e80', [STREET]: '#797b7d' };
 /** altura da pista e da calçada das vias internas acima do relevo (ver roads.js); DECK = asfalto dos pátios */
 const ROAD = .24, WALK = .41, DECK = ROAD - .02;
 /** piso que emenda numa calçada das vias internas: passa por cima da borda de tijolos dela */
@@ -113,6 +113,19 @@ export function fitPortariaRoads(P, world, C) {
   const ends = [entry.pts[0], entry.pts.at(-1)].sort((a, b) => P.local(...a)[1] - P.local(...b)[1]), street = joined(ends[0]), inner = joined(ends[1]);
   if (!street || !inner) return P.lanes;
   P.rua = street;
+  // a rua de verdade é mais larga que a do OSM, e sobra do lado oposto ao campus: [largura, deslocamento do eixo]
+  if (P.ruaReal && !street.widened) {
+    const [w, shift] = P.ruaReal, pts = street.pts, [gx, gz] = P.at(L / 2, 0);
+    const near = pts.reduce((b, p, i) => Math.hypot(p[0] - gx, p[1] - gz) < Math.hypot(pts[b][0] - gx, pts[b][1] - gz) ? i : b, 0), k = Math.max(1, Math.min(pts.length - 1, near));
+    const side = Math.sign((pts[k][0] - pts[k - 1][0]) * (gz - pts[k][1]) - (pts[k][1] - pts[k - 1][1]) * (gx - pts[k][0])) || 1;   // lado do campus
+    street.pts = pts.map((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      // (a sudoeste da boca a rua de verdade abre mais para o lado do ribeirão do que o traçado do OSM)
+      const s = P.local(...p)[0], extra = (P.ruaDesvio ?? 0) * Math.max(0, Math.min(1, (-s - 2) / 9)) * Math.max(0, Math.min(1, (90 + s) / 30)), off = (shift + extra) * side;
+      return i === 0 || i === pts.length - 1 ? p : [p[0] + (b[1] - a[1]) / l * off, p[1] - (b[0] - a[0]) / l * off];
+    });
+    street.w = w; street.widened = true; street.campusSide = side;
+  }
   const table = (road, limit, from, to, s0, s1, count) => { const out = []; for (let k = 0; k <= count; k++) { const s = s0 + (s1 - s0) * k / count, v = reach(P, road, s, from, to, limit); if (v !== null) out.push([s, v]); } return out; };
   // meio-fio da rua pública e a faixa dela que o pátio da frente cobre (onde ficam as faixas de pedestres)
   P.frente = table(street, street.w / 2, -D / 2 - 1, -80, -9, L + 9, 2 * (L + 18));
@@ -174,7 +187,8 @@ export function fitPortariaRoads(P, world, C) {
 
 /** Testeira vista da rua: vermelha com a marca, faixa em diagonal que passa por magenta e lilás, e o
  * nome da portaria em preto sobre o branco (a mesma arte nas três portarias de carros). */
-export const paintFascia = (name, fraction = .56, long = 0) => (g, w, h) => {
+export const paintFascia = (name, fraction = .56, long = 0, { red = null } = {}) => (g, w, h) => {
+  if (red) { paintTallFascia(g, w, h, name, red); return; }
   g.fillStyle = WHITE; g.fillRect(0, 0, w, h);
   const x = w * fraction, lean = h * .9;
   const band = (x0, x1, color) => { g.fillStyle = color; g.beginPath(); g.moveTo(x0 + lean, 0); g.lineTo(x1 + lean, 0); g.lineTo(x1, h); g.lineTo(x0, h); g.fill(); };
@@ -186,9 +200,22 @@ export const paintFascia = (name, fraction = .56, long = 0) => (g, w, h) => {
   g.fillStyle = '#20242a'; g.font = `600 ${Math.round(h * .34)}px Arial`; g.fillText(name, x + (w - x) * .58, h * .53, (w - x) * .74);
 };
 
+/** Testeira da Bussocaba: faixa vermelha da altura toda, corte em diagonal com um filete lilás, e o nome em letras escuras. */
+function paintTallFascia(g, w, h, name, red) {
+  g.fillStyle = '#f4f3f0'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(120,120,118,.35)'; for (let x = w / 7; x < w - 4; x += w / 7) g.fillRect(x, 0, 2, h);
+  const x1 = w * .37, lean = h * 1.45;
+  const shape = (b, fill) => { g.fillStyle = fill; g.beginPath(); g.moveTo(0, 0); g.lineTo(b + lean, 0); g.lineTo(b, h); g.lineTo(0, h); g.fill(); };
+  const fade = g.createLinearGradient(x1 - w * .12, 0, x1 + lean, 0); fade.addColorStop(0, red); fade.addColorStop(1, '#b8417f');
+  shape(x1 + h * .5, '#d9c6d4'); shape(x1 + h * .3, '#c987ad'); shape(x1, fade);
+  g.textBaseline = 'middle'; g.textAlign = 'center';
+  g.fillStyle = '#ffffff'; g.font = `600 ${Math.round(h * .56)}px Arial`; g.fillText('bradesco', w * .23, h * .52);
+  g.fillStyle = '#24262a'; g.font = `600 ${Math.round(h * .40)}px Arial`; g.fillText(name, w * .625, h * .53);
+}
+
 /** Atlas dos textos pintados na pista ("REDUZA" em cima, "PARE" embaixo), desbotados como no local.
  * Um canvas só: cada palavra é uma célula, recortada por `ROAD_TEXT` — uma malha de placa para todos. */
-const ROAD_TEXT = { REDUZA: [0, 0, 1, .5], PARE: [0, .5, 1, 1] };
+const ROAD_TEXT = { REDUZA: [0, 0, 1, .25], PARE: [0, .25, 1, .5], MOTO: [0, .5, 1, .75], TAXI: [0, .75, 1, 1] };
 /** Marca da matriz no totem da calçada: a copa em fita larga, que abre embaixo à esquerda e se
  * fecha à direita, com a ponta fina saindo para baixo, sobre os dois montantes do tronco.
  * Desenho simplificado em canvas a partir da marca — não é a arte original. */
@@ -233,6 +260,7 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   const free = (s0, v0, s1, v1, margin) => [P.at(s0, v0), P.at(s1, v0), P.at(s1, v1), P.at(s0, v1), P.at((s0 + s1) / 2, (v0 + v1) / 2)].every((p) => clearance(...p) > margin);
   const [inLane, outLane] = P.pistas, peds = P.pedestres || [], wallS = P.muro?.[0]?.[0] ?? L + .5;
   const i0 = inLane[1] + .15, i1 = outLane[0] - .15;   // ilha da guarita, entre a pista de entrada e as de saída
+  const PASSEIO = P.pisoRua || PAVING;   // piso das calçadas do lado da rua
   const node = (s, v, lift) => { const [x, zz] = P.at(s, v); return [x, ground(x, zz) + lift, zz]; };
   const cell = (color, q) => { kit.quad(color, ...q, [0, 1, 0]); surfaces.push({ rings: [q.map((p) => [p[0], p[2]])], y: Math.max(...q.map((p) => p[1])) }); };
   /** piso que acompanha o relevo, em colunas de s, de v0At(s) a v1At(s); pisável */
@@ -273,7 +301,8 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   /** pintura de solo: retângulo de centro (s, v) com o lado comprido na direção (ds, dv); `y` = altura de cada canto */
   const stripe = (s, v, ds, dv, long, wide, y = (p, q) => node(p, q, DECK + .04), color = PAINT) => {
     const n = Math.hypot(ds, dv) || 1, a = [ds / n * long / 2, dv / n * long / 2], b = [-dv / n * wide / 2, ds / n * wide / 2];
-    kit.quad(color, ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => y(s + a[0] * i + b[0] * j, v + a[1] * i + b[1] * j)), [0, 1, 0]);
+    // em pedaços de até 0,8 m: a faixa acompanha o piso em vez de afundar onde ele sobe
+    const parts = Math.max(1, Math.ceil(long / .8)); for (let k = 0; k < parts; k++) { const p = k / parts * 2 - 1, q = (k + 1) / parts * 2 - 1; kit.quad(color, ...[[p, -1], [q, -1], [q, 1], [p, 1]].map(([i, j]) => y(s + a[0] * i + b[0] * j, v + a[1] * i + b[1] * j)), [0, 1, 0]); }
   };
   /** marcas de `long` x `wide` a cada `gap` m ao longo de uma poligonal [[s, v], ...] (tachões, linha tracejada) */
   const marks = (line, gap, long, wide) => {
@@ -308,14 +337,14 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
     }
     // ---- calçadas (mesmo piso das calçadas das vias internas): sob a cobertura nas duas pontas, o leque em
     // volta do canteiro, rente à Agência dos dois lados da cobertura e a laje ao lado da ponta sudoeste
-    column(PAVING, 0, walk0, () => -D / 2 - .2, () => D / 2, WALK - .005, 4);
-    column(PAVING, p1, wallS - .2, () => -D / 2, () => D / 2, WALK - .005, 6);
+    column(PASSEIO, 0, walk0, () => -D / 2 - .2, () => D / 2, WALK - .005, 4);
+    column(PASSEIO, p1, wallS - .2, () => -D / 2, () => D / 2, WALK - .005, 6);
     if (P.leque) {
-      path(PAVING, P.leque.dentro, P.leque.fora, WALK - .005);
-      cell(PAVING, [node(-.2, -D / 2 - .2, WALK - .005), node(.7, -D / 2 - .2, WALK - .005), node(P.leque.dentro.at(-2)[0], P.leque.dentro.at(-2)[1], P.leque.dentro.at(-2)[2] ?? WALK - .005), node(-.2, P.leque.dentro.at(-2)[1], P.leque.dentro.at(-2)[2] ?? WALK - .005)]);
+      path(PASSEIO, P.leque.dentro, P.leque.fora, WALK - .005);
+      cell(PASSEIO, [node(-.2, -D / 2 - .2, WALK - .005), node(.7, -D / 2 - .2, WALK - .005), node(P.leque.dentro.at(-2)[0], P.leque.dentro.at(-2)[1], P.leque.dentro.at(-2)[2] ?? WALK - .005), node(-.2, P.leque.dentro.at(-2)[1], P.leque.dentro.at(-2)[2] ?? WALK - .005)]);
       kerb(P.leque.fora.slice(0, P.leque.guia), [WHITE]);
     }
-    if (P.calcadaRua) path(PAVING, P.calcadaRua.esquerda, P.calcadaRua.direita, WALK - .005);
+    if (P.calcadaRua) path(PASSEIO, P.calcadaRua.esquerda, P.calcadaRua.direita, WALK - .005);
     if (P.calcadaAgencia) path(PAVING, P.calcadaAgencia.esquerda, P.calcadaAgencia.direita, WALK - .005);
     if (P.calcadaFundos?.dentro) {
       const inner = P.calcadaFundos.dentro, far = (s) => lineAt(P.calcadaInterna, s);
@@ -348,10 +377,19 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   }
 
   // ---- lajes da cobertura, com platibanda branca (Bussocaba: duas em linha; Wenceslau Brás: uma só)
-  for (const [s0, s1] of P.lajes ?? [[0, mid - .12], [mid + .12, L]]) {
+  const LIGHT = P.lajesRetas ? 'claro' : WHITE;
+  // `lajesRetas`: caixas de altura constante [s0, s1, v0, v1, base, topo], com as juntas dos painéis e as ripas do forro
+  for (const [s0, s1, v0, v1, b, t] of P.lajesRetas || []) {
+    kit.box(LIGHT, f, X((s0 + s1) / 2), (b + t) / 2, z((v0 + v1) / 2), s1 - s0, t - b, v1 - v0);
+    kit.box(SOFFIT, f, X((s0 + s1) / 2), b - .01, z((v0 + v1) / 2), s1 - s0 - .1, .04, v1 - v0 - .1);
+    for (let s = s0 + 2.4; s < s1 - .6; s += 2.4) for (const v of [v0 - .012, v1 + .012]) kit.box(JOINT, f, X(s), (b + t) / 2, z(v), .03, t - b, .02);
+    for (let v = v0 + 2.4; v < v1 - .6; v += 2.4) for (const s of [s0 - .012, s1 + .012]) kit.box(JOINT, f, X(s), (b + t) / 2, z(v), .02, t - b, .03);
+    for (let v = v0 + .8; v < v1 - .3; v += .8) kit.box(JOINT, f, X((s0 + s1) / 2), b - .034, z(v), s1 - s0 - .2, .012, .04);
+  }
+  for (const [s0, s1] of P.lajesRetas ? [] : P.lajes ?? [[0, mid - .12], [mid + .12, L]]) {
     kit.box(SLAB, f, X((s0 + s1) / 2), (under + top) / 2 - y0, 0, s1 - s0, top - under, D);
-    for (const v of [-D / 2 + .12, D / 2 - .12]) kit.box(WHITE, f, X((s0 + s1) / 2), (under + top) / 2 - y0 + .14, z(v), s1 - s0 + .04, top - under + .28, .26);
-    for (const s of [s0 + .12, s1 - .12]) kit.box(WHITE, f, X(s), (under + top) / 2 - y0 + .14, 0, .26, top - under + .28, D);
+    for (const v of [-D / 2 + .12, D / 2 - .12]) kit.box(LIGHT, f, X((s0 + s1) / 2), (under + top) / 2 - y0 + .14, z(v), s1 - s0 + .04, top - under + .28, .26);
+    for (const s of [s0 + .12, s1 - .12]) kit.box(LIGHT, f, X(s), (under + top) / 2 - y0 + .14, 0, .26, top - under + .28, D);
   }
   // ---- pórticos vermelhos. Retos (Bussocaba): viga por cima das lajes e pernas nas duas bordas.
   // Inclinados (Wenceslau Brás): PÓRTICO INTEIRO — as duas pernas sobem do chão rente às bordas da
@@ -359,6 +397,20 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   // não duas lâminas soltas; por isso cada pórtico fica numa ponta da boca, fora do leito das pistas.
   for (const spec of P.porticos ?? [2.2, mid, L - 2.2]) {
     const ps = typeof spec === 'number' ? spec : spec.s, open = typeof spec === 'number' ? 0 : spec.abertura ?? 0;
+    if (!open && P.porticoAlto) {
+      // lâmina alta de painel vermelho: duas pernas e a viga que as une por cima, solta das lajes
+      const [rise, along, deep, beam] = P.porticoAlto, tint = P.vermelho || RED;
+      kit.box(tint, f, X(ps), rise - beam / 2, 0, along, beam, D + 1.6);
+      for (const side of [-1, 1]) {
+        const v = side * (D / 2 + .8 - deep / 2);
+        if (!free(ps - along / 2, v - deep / 2, ps + along / 2, v + deep / 2, .25)) continue;
+        const g = ground(...P.at(ps, v));
+        kit.box(tint, { ...f, y: 0 }, X(ps), (g + y0 + rise) / 2, z(v), along, y0 + rise - g, deep);
+        for (let y = 1.5; y < rise - .4; y += 1.5) kit.box('#8f2a35', { ...f, y: 0 }, X(ps), g + y, z(v), along + .012, .03, deep + .012);
+        solid(ps - along / 2 - .04, v - deep / 2 - .04, ps + along / 2 + .04, v + deep / 2 + .04, rise, 'pilar-portaria');
+      }
+      continue;
+    }
     if (!open) {
       kit.box(RED, f, X(ps), top - y0 + .5, 0, .8, .64, D + 1.5);
       for (const v of [-D / 2 - .4, D / 2 + .4]) {
@@ -380,12 +432,16 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   // ---- colunas brancas esguias da cobertura, rente às bordas da boca (fora do leito das pistas)
   for (const [cs, cv] of P.colunas || []) {
     const g = ground(...P.at(cs, cv));
-    kit.box(WHITE, { ...f, y: 0 }, X(cs), (g + under) / 2, z(cv), .3, under - g, .3);
+    kit.box(LIGHT, { ...f, y: 0 }, X(cs), (g + under) / 2, z(cv), .3, under - g, .3);
     solid(cs - .2, cv - .2, cs + .2, cv + .2, under - y0, 'pilar-portaria');
   }
   // ---- testeira "bradesco · <nome>" voltada para a rua
   // (começa depois do pórtico da ponta, para a perna vermelha não cobrir o nome)
-  {
+  if (P.testeiraReta) {
+    // placa plana e retangular, rente à laje; a arte tem a mesma proporção da placa, então as letras não deformam
+    const [t0, t1, b, top2] = P.testeiraReta, w = t1 - t0, h = top2 - b;
+    kit.sign(`portaria-${P.id || 'cdd'}`, paintFascia(P.name, P.marcaFim, 0, { red: P.vermelhoArte || P.vermelho }), f, X((t0 + t1) / 2), (b + top2) / 2, z(-D / 2 - .05), w, h, { reverse: P.inward > 0, size: [2048, Math.round(2048 * h / w)] });
+  } else {
     const [t0, t1] = P.testeira ?? [2.75, mid - .3];
     kit.sign(`portaria-${P.id || 'cdd'}`, paintFascia(P.name || 'Portaria', P.marcaFim), f, X((t0 + t1) / 2), top - y0 - .43, z(-D / 2 - .03), t1 - t0 - .3, 1.34, { reverse: P.inward > 0, size: [2048, 112] });
   }
@@ -399,15 +455,20 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   // ---- prédio da recepção sob uma das pontas (branco, janelas em faixa, porta para a passagem)
   if (P.recepcao) {
     const [b0, b1] = P.recepcao, bd = P.recepcaoFundo ?? D - 1.2, bh = P.recepcaoAltura ?? under - y0;
-    kit.box(WHITE, f, X((b0 + b1) / 2), bh / 2, 0, b1 - b0, bh, bd);
-    kit.box('glass', f, X((b0 + b1) / 2), 1.95, 0, b1 - b0 + .06, .95, bd - 1.4); kit.box('glass', f, X(b1 + .02), 1.95, 0, .08, .95, bd - 2.8);
-    kit.box(DARK, f, X(b1 + .03), WALK + 1.05, z(-bd / 2 + 1.6), .08, 2.1, 1); kit.box(RED, f, X((b0 + b1) / 2), WALK + .12, 0, b1 - b0 + .1, .24, bd + .1);
+    kit.box(LIGHT, f, X((b0 + b1) / 2), bh / 2, 0, b1 - b0, bh, bd);
+    if (P.recepcaoVidros) {
+      // [s0, s1, y0, y1] na fachada da rua; [v0, v1, y0, y1, 'v'] na lateral da passagem
+      for (const [a, b, ya, yb, eixo] of P.recepcaoVidros) if (eixo) kit.box('glass', f, X(b1 + .03), (ya + yb) / 2, z((a + b) / 2), .08, yb - ya, b - a); else { kit.box('glass', f, X((a + b) / 2), (ya + yb) / 2, z(-bd / 2 - .02), b - a, yb - ya, .08); kit.box(JOINT, f, X((a + b) / 2), ya - .05, z(-bd / 2 - .04), b - a + .1, .08, .12); }
+      for (const y of [bh - .95, bh - 2.2]) kit.box(JOINT, f, X((b0 + b1) / 2), y, 0, b1 - b0 + .02, .025, bd + .02);
+      kit.box('#dedcd5', f, X((b0 + b1) / 2), bh + .06, 0, b1 - b0 + .16, .12, bd + .16);
+    } else { kit.box('glass', f, X((b0 + b1) / 2), 1.95, 0, b1 - b0 + .06, .95, bd - 1.4); kit.box('glass', f, X(b1 + .02), 1.95, 0, .08, .95, bd - 2.8);
+    kit.box(DARK, f, X(b1 + .03), WALK + 1.05, z(-bd / 2 + 1.6), .08, 2.1, 1); kit.box(RED, f, X((b0 + b1) / 2), WALK + .12, 0, b1 - b0 + .1, .24, bd + .1); }
     // fachada da rua envidraçada (vista nas fotos): peitoril branco, faixa de vidro e montantes
     if (P.vitrine) {
       const [w0, w1] = P.vitrine, sill = WALK + .95, head = bh - .55;
       kit.box('glass', f, X((w0 + w1) / 2), (sill + head) / 2, z(-bd / 2 - .04), w1 - w0, head - sill, .1);
-      for (let x = w0; x <= w1 + 1e-6; x += (w1 - w0) / Math.max(1, Math.round((w1 - w0) / 1.5))) kit.box(WHITE, f, X(x), (sill + head) / 2, z(-bd / 2 - .07), .14, head - sill, .1);
-      for (const [y, t] of [[sill, .22], [head, .3]]) kit.box(WHITE, f, X((w0 + w1) / 2), y, z(-bd / 2 - .07), w1 - w0 + .3, t, .12);
+      for (let x = w0; x <= w1 + 1e-6; x += (w1 - w0) / Math.max(1, Math.round((w1 - w0) / 1.5))) kit.box(LIGHT, f, X(x), (sill + head) / 2, z(-bd / 2 - .07), .14, head - sill, .1);
+      for (const [y, t] of [[sill, .22], [head, .3]]) kit.box(LIGHT, f, X((w0 + w1) / 2), y, z(-bd / 2 - .07), w1 - w0 + .3, t, .12);
     }
     if (P.recepcaoTopo) kit.box(RED, f, X((b0 + b1) / 2), (bh + P.recepcaoTopo) / 2, 0, b1 - b0 + .14, P.recepcaoTopo - bh, bd + .14);
     solid(b0, -bd / 2, b1, bd / 2, bh, 'recepcao-portaria');
@@ -418,9 +479,17 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
     kit.box(ISLAND, f, X((i0 + i1) / 2), h / 2, z((v0 + v1) / 2), i1 - i0, h, v1 - v0); for (const s of [i0 + .1, i1 - .1]) kit.box(CURB, f, X(s), h / 2 + .01, z((v0 + v1) / 2), .2, h + .02, v1 - v0);
     surfaces.push({ rings: [[P.at(i0, v0), P.at(i1, v0), P.at(i1, v1), P.at(i0, v1)]], y: y0 + h });
     const gc = (g0 + g1) / 2, gm = (gv0 + gv1) / 2;
-    kit.box(WHITE, f, X(gc), h + 1.45, z(gm), g1 - g0, 2.9, gv1 - gv0); kit.box('glass', f, X(gc), h + 1.75, z(gm), g1 - g0 + .06, 1, gv1 - gv0 - 1); kit.box(GREY, f, X(gc), h + 3, z(gm), g1 - g0 + .4, .22, gv1 - gv0 + .4);
+    kit.box(LIGHT, f, X(gc), h + 1.45, z(gm), g1 - g0, 2.9, gv1 - gv0); kit.box('glass', f, X(gc), h + 1.75, z(gm), g1 - g0 + .06, 1, gv1 - gv0 - 1); kit.box(GREY, f, X(gc), h + 3, z(gm), g1 - g0 + .4, .22, gv1 - gv0 + .4);
     solid(g0, gv0, g1, gv1, h + 3.1, 'guarita');
-    kit.box(WHITE, f, X((i0 + i1) / 2), h + .55, 0, i1 - i0 - .3, 1.1, .16);   // fechamento baixo na linha do muro
+    if (P.guaritaFrente) {
+      // o corpo branco da guarita sobe até a laje, do lado da rua
+      const [fv, fh] = P.guaritaFrente, fm = (fv + gv0) / 2 + .4, fd = gv0 - fv + .8;
+      kit.box(LIGHT, f, X(gc), h + (fh - h) / 2, z(fm), g1 - g0 + .5, fh - h, fd); kit.box('glass', f, X(gc + .5), h + 1.6, z(fv - .03), 1.5, 1.1, .08);
+      for (const s of [g0 - .26, g1 + .26]) kit.box('glass', f, X(s), h + 1.65, z(fm + .2), .06, 1.15, fd - 1.6);
+      for (const y of [2.6, 3.7]) kit.box(JOINT, f, X(gc), h + y, z(fm), g1 - g0 + .52, .025, fd + .02);
+      solid(g0 - .25, fv, g1 + .25, gv0, fh, 'guarita');
+    }
+    if (!P.guaritaFrente) kit.box(WHITE, f, X((i0 + i1) / 2), h + .55, 0, i1 - i0 - .3, 1.1, .16);   // fechamento baixo na linha do muro
     // nariz em crescente para o lado da rua (ilha baixa, de guia branca), apontando para a boca de entrada
     if (P.nariz) {
       const low = [[i0, v0], ...P.nariz.baixo, P.nariz.ponta], high = [[i1, v0], ...P.nariz.alto, P.nariz.ponta], lift = DECK + .14;
@@ -443,20 +512,26 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
       const [bs, len] = P.abrigoTaxi, m = slope(bs), k = Math.hypot(1, m), cs = bs - m / k * 1.6, cv = lineAt(P.frente, bs) + 1.6 / k;
       const a = P.at(cs - len / 2 / k, cv - m * len / 2 / k), b = P.at(cs + len / 2 / k, cv + m * len / 2 / k), c = P.at(cs, cv), fr = frameAt(c[0], c[1], Math.atan2(-(b[1] - a[1]), b[0] - a[0]), y1 + .03);
       const out = P.at(bs, lineAt(P.frente, bs) - 3), d = (p) => Math.hypot(p[0] - out[0], p[1] - out[1]), front = d(toWorld(fr, 0, 1)) < d(toWorld(fr, 0, -1)) ? 1 : -1;
+      // montantes vermelhos, telhado fino e banco de concreto na mureta, sem fechamento atrás (Street View, fev/2024)
+      const tint = P.vermelho || RED;
       kit.box(ISLAND, fr, 0, .03, 0, len + .5, .06, 1.9);
-      kit.box('#8a6a45', fr, 0, .46, -front * .3, len - .7, .07, .42); for (const x of [-len / 2 + .6, len / 2 - .6]) kit.box(DARK, fr, x, .22, -front * .3, .08, .44, .36);
-      kit.box('glass', fr, 0, 1.25, -front * .78, len, 1.9, .05);
-      for (const x of [-len / 2, len / 2]) for (const zz of [-.78, .7]) kit.cylinder(DARK, fr, x, 1.2, zz * front, .04, 2.4, 'y', 6);
-      kit.box('#3a4048', fr, 0, 2.44, -front * .04, len + .4, .1, 1.9); kit.box('#e7c347', fr, 0, 2.3, front * .9, len + .4, .22, .05);
+      kit.box('#e2dfd6', fr, 0, .46, -front * .3, len + 1.6, .1, .46); for (const x of [-len / 2 - .2, 0, len / 2 + .2]) kit.box('#d4d0c6', fr, x, .22, -front * .3, .22, .44, .36);
+      for (const x of [-len / 2, len / 2]) { kit.box(tint, fr, x, 1.25, -.1 * front, .16, 2.5, .16); kit.box(tint, fr, x, 2.36, .1 * front, .12, .14, 1.7); }
+      kit.box('#5d2a2c', fr, 0, 2.52, .1 * front, len + .7, .08, 2); kit.box(tint, fr, 0, 2.5, 1.1 * front, len + .7, .14, .05);
       solids.push({ rings: [[toWorld(fr, -len / 2, -front * .7), toWorld(fr, len / 2, -front * .7), toWorld(fr, len / 2, -front * .86), toWorld(fr, -len / 2, -front * .86)]], top: fr.y + 2.5, kind: 'abrigo-taxi' });
     }
-    // vaga dos táxis rente à ilha, do lado da rua (contorno amarelo)
+    // vaga dos táxis rente à ilha, do lado da rua (contorno branco)
     if (P.vagaTaxi) {
-      const [t0, t1] = P.vagaTaxi, yellow = 'paint-yellow', off = (s, dist) => { const m = slope(s), k = Math.hypot(1, m); return [s + m / k * dist, lineAt(P.frente, s) - dist / k, m, k]; };
+      const [t0, t1] = P.vagaTaxi, yellow = PAINT, off = (s, dist) => { const m = slope(s), k = Math.hypot(1, m); return [s + m / k * dist, lineAt(P.frente, s) - dist / k, m, k]; };
       for (let s = t0; s < t1 - 1e-6; s += .5) for (const dist of [.3, 2.4]) { const [x, v, m, k] = off(s + .25, dist); stripe(x, v, 1, m, .5 * k + .02, .12, undefined, yellow); }
       for (const s of [t0, t1]) { const [x, v, m] = off(s, 1.35); stripe(x, v, m, -1, 2.22, .12, undefined, yellow); }
     }
-    trees.push({ x: ix, z: iz, s: 1.9, r: 1.3, v: .4, pink: false });
+    // cerca viva baixa ao longo da borda de dentro e as duas árvores copadas da ilha
+    if (P.ilhaContorno) for (let i = 2; i < P.ilhaContorno.length - 1; i++) {
+      const inset = ([s, v]) => { const [x, zz] = P.at(s, v), d = Math.hypot(cx - x, cz - zz) || 1; return [x + (cx - x) / d * .95, zz + (cz - zz) / d * .95]; }, a = inset(P.ilhaContorno[i - 1]), b = inset(P.ilhaContorno[i]);
+      kit.wall(i % 2 ? '#4f7434' : '#466a30', a, b, 1.1, y1, y1 + .62, y1, y1 + .58 + (i % 3) * .05);
+    }
+    for (const [s, v] of P.arvoresIlha || [[P.ilha[0], P.ilha[1]]]) { const [x, zz] = P.at(s, v); trees.push({ x, z: zz, s: 1.9, r: 1.3 + s, v: .4, pink: false, copa: 4.4, tronco: 3.1 }); }
   }
   // ---- canteiro em meia-lua com mureta curva em frente ao prédio da recepção (lado da rua)
   if (P.canteiro) {
@@ -464,7 +539,7 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
     for (let k = 0; k < 10; k++) {
       const a0 = Math.PI * k / 10, a1 = Math.PI * (k + 1) / 10;
       kit.wall(WHITE, p(a0, r), p(a1, r), .22, gy - .2, gy + .95, gy - .2, gy + .95);
-      kit.tri('#3f8a3c', [gx, gy + .7, gz], [p(a0, r)[0], gy + .7, p(a0, r)[1]], [p(a1, r)[0], gy + .7, p(a1, r)[1]], [0, 1, 0]);
+      kit.tri('#3f8a3c', [gx, gy + .7, gz], [p(a0, r - .34)[0], gy + .7, p(a0, r - .34)[1]], [p(a1, r - .34)[0], gy + .7, p(a1, r - .34)[1]], [0, 1, 0]);
       solids.push({ rings: [[p(a0, r - .15), p(a1, r - .15), p(a1, r + .15), p(a0, r + .15)]], top: gy + .95, kind: 'canteiro-portaria' });
     }
     for (let k = 0; k < 6; k++) { const [hx, hz] = p(.4 + k * .46, r * .55); kit.sphere(HEDGE, frameAt(hx, hz, 0, gy), 0, 1.05, 0, .6, .75); }
@@ -507,7 +582,7 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   // (`eixo: 'v'` = folha recolhida AO LONGO da pista, sobre a divisória entre duas faixas; o padrão
   // é atravessada na linha da boca)
   for (const [gs, gv, width, dir, eixo = 's'] of P.portoes || []) {
-    const h = 2.2, side = Math.sign(dir || 1), gy = ground(...P.at(gs, gv)), alongV = eixo === 'v';
+    const h = P.portaoAltura ?? 2.2, side = Math.sign(dir || 1), gy = ground(...P.at(gs, gv)), alongV = eixo === 'v';
     const g = { ...f, y: 0 }, S = (t) => alongV ? gs : gs + side * t, V = (t) => alongV ? gv + side * t : gv;
     const place = (color, t, y, high, thin, long) => kit.box(color, g, X(S(t)), y, z(V(t)), alongV ? thin : long, high, alongV ? long : thin);
     for (const [y, th] of [[gy + .12, .1], [gy + h - .12, .1]]) place(WHITE, width / 2, y, th, .1, width);
@@ -539,8 +614,9 @@ export function buildPortaria(kit, P, { ground, clearance, surfaceAt, streetMesh
   for (const [ts, tv, text, alto, larg, sentido = 1] of P.textoPista || []) {
     const uv = ROAD_TEXT[text];
     if (!uv) continue;
-    const d = Math.sign(sentido) || 1, corner = (du, dv) => at3(ts + d * du, tv + d * dv, DECK + .05);
-    kit.signCorners('pista-texto', paintRoadText, [corner(-larg / 2, -alto / 2), corner(larg / 2, -alto / 2), corner(larg / 2, alto / 2), corner(-larg / 2, alto / 2)], { size: [512, 256], lit: true, uv });
+    // (`hand`: em portarias em que s corre para a esquerda de quem entra, a palavra sairia espelhada)
+    const d = Math.sign(sentido) || 1, o = P.at(0, 0), a = P.at(1, 0), b = P.at(0, 1), hand = Math.sign((a[1] - o[1]) * (b[0] - o[0]) - (a[0] - o[0]) * (b[1] - o[1])) || 1, corner = (du, dv) => at3(ts + d * hand * du, tv + d * dv, DECK + .05);
+    kit.signCorners('pista-texto', paintRoadText, [corner(-larg / 2, -alto / 2), corner(larg / 2, -alto / 2), corner(larg / 2, alto / 2), corner(-larg / 2, alto / 2)], { size: [512, 512], lit: true, uv });
   }
   // setas de sentido (finas, como as do local): polígono no piso `paint`, que já é uma malha dos
   // pisos — sem textura própria

@@ -14,6 +14,8 @@ import { mulberry32 } from '../shared/rng.js';
 const PAVING = 'pavement', ASPHALT = 'asphalt', WHITE = 'paint', YELLOW = 'paint-yellow', CURB = '#cfc9bc', SLAB = '#e4e1d8', POST = '#8d9398', WALL = '#d8d5cc', TANK = '#9aa3a8';
 /** asfalto do pátio, calçada e pintura acima do relevo (as vias internas ficam a 24 cm: roads.js) */
 const DECK = .22, WALK = .41, LINE = DECK + .035, CAR = { len: 4.4, wid: 1.85 };
+/** quanto uma rua que chega ao pátio entra nele, em metros */
+const ENTRADA = 2.2;
 const PALETTE = [['#f4f4f4', 34], ['#b9bdc2', 24], ['#1d1f22', 20], ['#6b7076', 10], ['#b3202a', 6], ['#2a4f8f', 6]];
 
 export function planLot(mark) {
@@ -52,26 +54,30 @@ export function fitLot(L, world) {
     // (L.vias: ruas de verdade que cruzam o pátio continuam sendo ruas, sem calçada dentro dele)
     if ((L.vias || []).includes(road.id)) { road.yard = true; roads.push(road); continue; }
     if (road.kind === 'foot' || road.bridge || road.highway !== 'service' || !road.pts.some((p, i) => inside(...p) || (i && inside((p[0] + road.pts[i - 1][0]) / 2, (p[1] + road.pts[i - 1][1]) / 2)))) { roads.push(road); continue; }
-    // percorre a via de meio em meio metro e guarda só os trechos de fora
-    const runs = []; let run = null;
-    const visit = (p) => { if (inside(...p)) { run = null; return; } if (!run) runs.push(run = []); const q = run.at(-1); if (!q || Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-6) run.push(p); };
+    // percorre a via de meio em meio metro e guarda só os trechos de fora, que entram ENTRADA m no pátio
+    // (a borda dele costuma ser enviesada: parando nela, a pista deixaria um vão em cunha)
+    const steps = [{ p: road.pts[0], node: true, s: 0 }];
     for (let i = 1; i < road.pts.length; i++) {
-      const a = road.pts[i - 1], b = road.pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .5));
-      if (i === 1) visit(a);
-      // (só os pontos de corte e os vértices originais entram no trecho)
-      let was = !inside(...a);
-      for (let k = 1; k <= n; k++) { const p = [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], now = !inside(...p); if (now !== was || k === n) visit(p); was = now; }
+      const a = road.pts[i - 1], b = road.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / .5)), s = steps.at(-1).s;
+      for (let k = 1; k <= n; k++) steps.push({ p: k === n ? b : [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], node: k === n, s: s + l * k / n });
     }
+    let last = -Infinity;
+    for (const q of steps) { q.out = !inside(...q.p); if (q.out) last = q.s; q.keep = q.s - last <= ENTRADA; }
+    last = Infinity;
+    for (const q of [...steps].reverse()) { if (q.out) last = q.s; q.keep ||= last - q.s <= ENTRADA; }
+    const runs = []; let run = null;
+    // (só as pontas e os vértices originais entram no trecho)
+    steps.forEach((q, i) => { if (!q.keep) { run = null; return; } if (!run) runs.push(run = []); if (q.node || !steps[i - 1]?.keep || !steps[i + 1]?.keep) run.push(q.p); });
     runs.filter((r) => r.length > 1 && r.reduce((s, p, i) => s + (i ? Math.hypot(p[0] - r[i - 1][0], p[1] - r[i - 1][1]) : 0), 0) > 2).forEach((pts, k) => roads.push(k ? { ...road, id: `${road.id}~${k}`, pts } : Object.assign(road, { pts })));
   }
   L.removedRoads = world.roads.length - roads.length;
   // grades/cercas que o OSM traça por dentro do pátio também saem
   if (world.barriers) { const kept = world.barriers.filter((b) => !b.pts.some((p) => inside(...p))); world.barriers.length = 0; world.barriers.push(...kept); }
   world.roads.length = 0; world.roads.push(...roads);
-  for (const ring of L.rings) { world.areas.push({ id: 'cdd/patio-balanca', tags: {}, kind: 'parking', rings: [ring], color: '#55575a', plain: true }); (world.sidewalkVoids ||= []).push(ring); }
+  for (const ring of L.rings) { world.areas.push({ id: 'cdd/patio-balanca', tags: {}, kind: 'parking', rings: [ring], color: '#7d7e80', plain: true }); (world.sidewalkVoids ||= []).push(Object.assign([...ring], { face: true })); }
   for (const ring of L.semCalcada || []) (world.sidewalkVoids ||= []).push(ring.map(([u, v]) => L.at(u, v)));
-  for (const part of L.largo || []) { const ring = part.map(([u, v]) => L.at(u, v)); world.areas.push({ id: 'cdd/largo', tags: {}, kind: 'parking', rings: [ring], color: '#55575a', plain: true }); (world.sidewalkVoids ||= []).push(ring); }
-  if (L.zebrado) world.areas.push({ id: 'cdd/zebrado', tags: {}, kind: 'parking', rings: [L.zebrado.map(([u, v]) => L.at(u, v))], color: '#55575a', plain: true });
+  for (const part of L.largo || []) { const ring = part.map(([u, v]) => L.at(u, v)); world.areas.push({ id: 'cdd/largo', tags: {}, kind: 'parking', rings: [ring], color: '#7d7e80', plain: true }); (world.sidewalkVoids ||= []).push(ring); }
+  if (L.zebrado) world.areas.push({ id: 'cdd/zebrado', tags: {}, kind: 'parking', rings: [L.zebrado.map(([u, v]) => L.at(u, v))], color: '#7d7e80', plain: true });
   if (L.calcada) (world.sidewalkVoids ||= []).push([L.at(L.calcada[0], L.calcada[2]), L.at(L.calcada[1], L.calcada[2]), L.at(L.calcada[1], L.calcada[3]), L.at(L.calcada[0], L.calcada[3])]);
   // árvores entre as vagas e carros estacionados
   L.treeSpots = (L.arvores || []).map(([u, v]) => L.at(u, v));

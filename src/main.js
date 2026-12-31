@@ -8,6 +8,7 @@
 //   debug/     inspeção e QA
 //   shared/    utilitários puros (geometria, aleatoriedade, texturas)
 // Regras e responsabilidades: docs/ARQUITETURA.md
+import { setSurfaceDetail } from './shared/surfaces.js';
 import { createGame, detectQuality, debugOptions, setupVisualStyle, createTour, createTraining, partitionStaticInstances, createDynamicProps, createRagdolls, bindLocomotionAudio } from './core/index.js';
 import { loadMapData, buildMap, tileStaticMeshes } from './map/index.js';
 import { loadCampusData, loadCampusModels, createCampusPlugin } from './campus/index.js';
@@ -32,7 +33,9 @@ async function main() {
   // This also protects the opening if a future loader returns cached objects.
   await frontMenu.introFinished;
 
-  const game = createGame({ quality: detectQuality(frontMenu.settings), settings: frontMenu.settings, audio: frontMenu.audio, debug, status: loading.status, container: document.getElementById('app') });
+  const quality = detectQuality(frontMenu.settings);
+  setSurfaceDetail(quality.name !== 'low');
+  const game = createGame({ quality, settings: frontMenu.settings, audio: frontMenu.audio, debug, status: loading.status, container: document.getElementById('app') });
   game.characters = frontMenu.characters;
 
   const campus = createCampusPlugin(game, campusGeo, undefined, campusModels);

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../shared/rng.js';
+import { leafVolumes } from '../map/index.js';
 
 // Muro da matriz. Nas ruas de fora (Av. Dr. Martin Luther King, R. Aurora Soares Barbosa, R. Odete
 // Fabri) é de chapisco marrom, com cerca viva passando por cima; ao lado das portarias Bussocaba e
 // Wenceslau Brás é pintado de branco. Street View, fev/2024.
-export const WALL_BROWN = '#b3a68d', WALL_WHITE = '#d9d6ce';
+export const WALL_BROWN = '#b3a68d', WALL_WHITE = '#eeece6';
 /** lado, em metros, de uma repetição da textura */
 const WALL_TILE = 3;
 
@@ -24,8 +25,8 @@ export function roughcastTexture(renderer) {
  * Cerca viva atrás do muro, com a copa passando por cima dele: trechos de ~1,6 m, todos numa malha só.
  * `free(x, z)`: há lugar para ela ali? `inside(x, z)`: dentro do campus.
  */
-export function wallHedgeGeometry(walls, heightAt, { free, inside, height = 2.6 }) {
-  const rnd = mulberry32(3301), pos = [], colors = [], tones = ['#3f7d3a', '#33682f', '#4a8a3f', '#2f6130'].map((c) => new THREE.Color(c));
+export function wallHedge(walls, heightAt, { free, inside, height = 2.6 }) {
+  const rnd = mulberry32(3301), pos = [], colors = [], tones = ['#56702f', '#4a6329', '#647b38', '#435c2a'].map((c) => new THREE.Color(c));
   for (const wall of walls) for (let i = 1; i < wall.length; i++) {
     const [ax, az] = wall[i - 1], [bx, bz] = wall[i], L = Math.hypot(bx - ax, bz - az);
     if (L < 1) continue;
@@ -37,20 +38,19 @@ export function wallHedgeGeometry(walls, heightAt, { free, inside, height = 2.6 
       const y = heightAt(x, z) + height, top = y + .45 + rnd() * .55, w = .95 + rnd() * .5, P = (o, h) => [x + n[0] * o, h, z + n[1] * o];
       // seção: base de dentro, ombro, crista e a borda que cai um pouco sobre o muro
       const section = [P(-.2, y - .02), P(-.16, y + .28), P(.35, top), P(w, y + .25), P(w + .1, y - 1.9)];
-      if (last) { const tone = tones[Math.floor(rnd() * 4)]; for (let q = 1; q < section.length; q++) for (const p of side > 0 ? [last[q - 1], section[q], section[q - 1], last[q - 1], last[q], section[q]] : [last[q - 1], section[q - 1], section[q], last[q - 1], section[q], last[q]]) { pos.push(...p); colors.push(tone.r, tone.g, tone.b); } }
+      if (last) { const tone = Math.floor(rnd() * 4); for (let q = 1; q < section.length; q++) for (const p of side > 0 ? [last[q - 1], section[q], section[q - 1], last[q - 1], last[q], section[q]] : [last[q - 1], section[q - 1], section[q], last[q - 1], section[q], last[q]]) pos.push(...p); colors.push(...Array(8).fill(tone)); }
       last = section;
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geometry.computeVertexNormals();
-  return geometry;
+  // (seis vértices por pano, dois triângulos com o mesmo tom)
+  return leafVolumes(pos, (i) => tones[colors[i]], { density: 6.5, size: .38, seed: 3302, name: 'cerca-viva-muro' });
 }
 
 /** Continuous mitered wall: adjacent segments share a join, with no overlapping caps. */
 /** `paints`: trechos pintados de branco, [{ x, z, r }] (perto das portarias); o resto é chapisco marrom. */
 export function campusWallGeometry(walls, heightAt, height = 2.6, thickness = .24, paints = []) {
   const pos = [], colors = [], uvs = [];
-  const brown = new THREE.Color(WALL_BROWN), white = new THREE.Color(WALL_WHITE), cap = new THREE.Color('#8f8473'), whiteCap = new THREE.Color('#b8b2a6');
+  const brown = new THREE.Color(WALL_BROWN), white = new THREE.Color(WALL_WHITE).multiplyScalar(2), cap = new THREE.Color('#8f8473'), whiteCap = new THREE.Color('#b8b2a6');
   // u = metros ao longo do muro, v = altura acima da base: a textura do chapisco não estica nas rampas
   const quad = (a, b, c, d, color, u0 = 0, u1 = 0, v0 = 0, v1 = 0) => {
     const uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];

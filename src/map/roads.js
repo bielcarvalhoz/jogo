@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { roadTexture, pavementTexture, ROAD_TILE_M } from '../shared/textures.js';
-import { SpatialGrid, distToSegment } from '../shared/geo.js';
+import { asphalt, asphaltNormal, weathered } from '../shared/surfaces.js';
+import { roadTexture, pavementTexture, walkSlabs, ROAD_TILE_M } from '../shared/textures.js';
+import { cantos, encontros } from '../shared/road-corners.js';
+import { SpatialGrid, distToSegment, pointInPolygon } from '../shared/geo.js';
 import { resampleRoad, roadFrames, offsetPoint, stripQuad, subtractConvex, triangleHeightAt } from '../shared/road-geometry.js';
 
 // Vias de carro viram fitas 3D apoiadas no relevo (3 vértices por seção: borda, eixo, borda).
@@ -209,6 +211,7 @@ export function buildRoads(world, terrain, renderer) {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -2 - gr.order * 2,
     });
+    if (!gr.key.startsWith('foot')) { asphalt(mat); const grain = asphaltNormal(); if (grain) { mat.normalMap = grain.clone(); mat.normalMap.repeat.set(4, ROAD_TILE_M / 2); mat.normalScale.set(.8, .8); } }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     mesh.renderOrder = gr.order;
@@ -309,20 +312,28 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
       if (!r.hidden) footprints.insertBox({ r, polygon, bb }, bb.x0, bb.z0, bb.x1, bb.z1);   // vias sem malha não recortam calçadas
     }
   }
+  // cantos arredondados dos encontros de vias: o bico entre as duas pistas vira asfalto e a guia faz a curva
+  const streets = roads.filter((r) => r.internal && !r.hidden), corners = cantos(streets), junctions = encontros(streets).map((j) => j.node);
+  for (const c of corners) {
+    c.kerb = c.arc(c.R); c.back = c.arc(c.R - .2);
+    for (const polygon of c.mouth) voids.push({ polygon, bb: bounds(polygon) });
+    const fan = [c.kerb[0], ...c.back, c.kerb.at(-1)];   // (com os pontos de tangência: a guia antiga sai inteira)
+    for (let i = 1; i < fan.length; i++) { const polygon = [c.apex, fan[i - 1], fan[i]]; voids.push({ polygon, bb: bounds(polygon) }); }
+  }
   const signedArea = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
   /** `open`: também recorta nos pátios/largos sem calçada (`world.sidewalkVoids`) */
-  const clipToRoads = (polygon, r, overlap = false, open = overlap) => {
+  const clipToRoads = (polygon, r, overlap = false, open = overlap, through = null) => {
     const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length, cz = polygon.reduce((s, p) => s + p[1], 0) / polygon.length;
     let pieces = [polygon];
     const bb = bounds(polygon);
     const intersects = (other) => other.x1 > bb.x0 + 1e-7 && other.x0 < bb.x1 - 1e-7 && other.z1 > bb.z0 + 1e-7 && other.z0 < bb.z1 - 1e-7;
     for (const obstacle of footprints.query(cx, cz, 5)) {
-      if (obstacle.r === r || !intersects(obstacle.bb)) continue;
+      if (obstacle.r === r || through?.includes(obstacle.r) || !intersects(obstacle.bb)) continue;
       pieces = pieces.flatMap((p) => subtractConvex(p, obstacle.polygon));
       if (!pieces.length) break;
     }
     if (overlap) for (const obstacle of occupied.query(cx, cz, 5)) {
-      if (obstacle.r === r || !intersects(obstacle.bb)) continue;
+      if (obstacle.r === r || through?.includes(obstacle.r) || !intersects(obstacle.bb)) continue;
       pieces = pieces.flatMap((p) => subtractConvex(p, obstacle.polygon));
       if (!pieces.length) break;
     }
@@ -332,14 +343,22 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
     }
     return pieces;
   };
-  const addPolygon = (polygon, yAt, pos, idx, uv, color, reference) => {
+  const inVoid = (x, z) => voids.some((h) => pointInPolygon(x, z, [h.polygon]));
+  const clipToVoids = (polygon) => { let pieces = [polygon]; const bb = bounds(polygon); for (const h of voids) if (h.bb.x1 > bb.x0 && h.bb.x0 < bb.x1 && h.bb.z1 > bb.z0 && h.bb.z0 < bb.z1) pieces = pieces.flatMap((p) => subtractConvex(p, h.polygon)); return pieces; };
+  // (anel com `face`: a calçada cortada nele ganha a face da ponta, do piso até o chão)
+  const cutFaces = voids.filter((h) => h.polygon.face).flatMap((h) => h.polygon.map((a, i) => [a, h.polygon[(i + 1) % h.polygon.length]]));
+  const closeCut = (piece, yAt) => piece.forEach((a, i) => {
+    const b = piece[(i + 1) % piece.length]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < .02 || !cutFaces.some((e) => distToSegment(...a, ...e[0], ...e[1]).d < .004 && distToSegment(...b, ...e[0], ...e[1]).d < .004)) return;
+    const k = retainingPos.length / 3; for (const [p, up] of [[a, 1], [b, 1], [b, 0], [a, 0]]) retainingPos.push(p[0], up ? yAt(...p) : terrain.heightAt(...p) - .05, p[1]); retainingIdx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  });
+  const addPolygon = (polygon, yAt, pos, idx, uv, color, reference, slabUv) => {
     if (polygon.length < 3 || Math.abs(signedArea(polygon)) < 1e-6) return;
     // Fan triangles face upwards regardless of the road's direction or sidewalk side.
     const p = signedArea(polygon) > 0 ? [...polygon].reverse() : polygon;
     const base = pos.length / 3, vertices = [];
     for (const [x, z] of p) {
       const y = yAt(x, z); pos.push(x, y, z); vertices.push([x, y, z]);
-      if (uv) uv.push(x / 4, z / 4); // reference photo: roughly 1 m concrete slabs
+      if (uv) uv.push(...(slabUv ? slabUv(x, z) : [x / 4, z / 4])); // reference photo: roughly 1 m concrete slabs
       if (color) curbColors.push(color.r, color.g, color.b);
     }
     for (let i = 1; i < p.length - 1; i++) {
@@ -381,35 +400,22 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
       const ramp = distance < 1.65 ? Math.min(1, Math.max(0, lateral / 1.5)) : 1;
       return roadGround(r, x, z) + lift + 0.025 + 0.145 * ramp;
     };
-    for (let i = 1; i < frames.length; i++) for (const side of [-1, 1]) {
+    // placas, borda e arrimo em trechos de dois quadros onde a rua é reta; a guia, quadro a quadro, por causa das listras
+    const spans = [];
+    for (let i = 1; i < frames.length; i++) { const a = frames[i - 1], b = frames[i + 1], straight = b && a.tx * b.tx + a.tz * b.tz > .9994 && !crossings.some((at) => at > a.distance - 3 && at < b.distance + 3); spans.push([a, straight ? b : frames[i]]); if (straight) i++; }
+    for (const [a, b] of spans) for (const side of [-1, 1]) {
       // r.sidewalkSide (+1 direita, -1 esquerda no sentido dos pontos; 2 = nenhum): calçada de um lado só
       if (r.sidewalkSide && side !== r.sidewalkSide) continue;
-      const a = frames[i - 1], b = frames[i];
       if (r.border && !r.border(a.x, a.z)) continue;
       const sidewalk = stripQuad(a, b, side * (hw + 0.2), side * (hw + width));
+      // placas alinhadas com a guia, acompanhando a curva da rua
+      const slabUv = (x, z) => { const along = (x - a.x) * a.tx + (z - a.z) * a.tz, across = -(x - a.x) * a.tz + (z - a.z) * a.tx; return [(a.distance + along) / 4, (Math.abs(across) - hw - .2) / 4]; };
       for (const p of clipToRoads(sidewalk, r, true)) {
-        addPolygon(p, sidewalkY, sidewalkPos, sidewalkIdx, sidewalkUv, null, true);
+        addPolygon(p, sidewalkY, sidewalkPos, sidewalkIdx, sidewalkUv, null, true, slabUv); closeCut(p, sidewalkY);
         stats.sidewalkArea += Math.abs(signedArea(p));
       }
       for (const p of clipToRoads(stripQuad(a, b, side * (hw + width - 0.16), side * (hw + width)), r, true))
         addPolygon(p, (x, z) => sidewalkY(x, z) + 0.012, brickPos, brickIdx, brickUv);
-      const curb = stripQuad(a, b, side * hw, side * (hw + 0.2));
-      const color = new THREE.Color(Math.floor((a.distance + b.distance) / 2 / 1.1) % 2 ? 0x4b4b48 : 0xe6e3d9);
-      for (const p of clipToRoads(curb, r, true)) {
-        addPolygon(p, (x, z) => sidewalkY(x, z) + 0.005, curbPos, curbIdx, null, color, true);
-        // A physical kerb face, rather than a flat stripe painted into the ground.
-        for (let e = 0; e < p.length; e++) {
-          const pa = p[e], pb = p[(e + 1) % p.length], k = curbPos.length / 3;
-          const edgeL = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
-          // Adjacent sections share their ends; emitting both caps causes flicker.
-          if (edgeL < 1e-5 || Math.abs((pb[0] - pa[0]) * a.tx + (pb[1] - pa[1]) * a.tz) < edgeL * 0.5) continue;
-          const ya = sidewalkY(...pa), yb = sidewalkY(...pb), bottomA = roadGround(r, ...pa) + lift, bottomB = roadGround(r, ...pb) + lift;
-          curbPos.push(pa[0], ya, pa[1], pb[0], yb, pb[1], pb[0], bottomB, pb[1], pa[0], bottomA, pa[1]);
-          for (let v = 0; v < 4; v++) curbColors.push(color.r, color.g, color.b);
-          curbIdx.push(k, k + 1, k + 2, k, k + 2, k + 3);
-        }
-        stats.curbMetres += Math.abs(signedArea(p)) / 0.2;
-      }
       for (const polygon of clipToRoads(stripQuad(a, b, side * hw, side * (hw + width)), r, true)) {
         const bb = bounds(polygon);
         occupied.insertBox({ r, polygon, bb }, bb.x0, bb.z0, bb.x1, bb.z1);
@@ -430,15 +436,69 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
         retainingIdx.push(k, k + 1, k + 2, k, k + 2, k + 3);
       }
     }
+    for (let i = 1; i < frames.length; i++) for (const side of [-1, 1]) {
+      // r.sidewalkSide (+1 direita, -1 esquerda no sentido dos pontos; 2 = nenhum): calçada de um lado só
+      if (r.sidewalkSide && side !== r.sidewalkSide) continue;
+      const a = frames[i - 1], b = frames[i];
+      if (r.border && !r.border(a.x, a.z)) continue;
+      const curb = stripQuad(a, b, side * hw, side * (hw + 0.2));
+      const color = new THREE.Color(r.plainKerb ? 0xcfccc2 : Math.floor((a.distance + b.distance) / 2 / 1.1) % 2 ? 0x4b4b48 : 0xe6e3d9);
+      for (const p of clipToRoads(curb, r, true)) {
+        addPolygon(p, (x, z) => sidewalkY(x, z) + 0.005, curbPos, curbIdx, null, color, true);
+        // A physical kerb face, rather than a flat stripe painted into the ground.
+        for (let e = 0; e < p.length; e++) {
+          const pa = p[e], pb = p[(e + 1) % p.length], k = curbPos.length / 3;
+          const edgeL = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+          // Adjacent sections share their ends; emitting both caps causes flicker.
+          if (edgeL < 1e-5 || Math.abs((pb[0] - pa[0]) * a.tx + (pb[1] - pa[1]) * a.tz) < edgeL * 0.5) continue;
+          // só a face da pista: a de trás encosta na calçada
+          if (Math.abs(-((pa[0] + pb[0]) / 2 - a.x) * a.tz + ((pa[1] + pb[1]) / 2 - a.z) * a.tx) > hw + .1) continue;
+          const ya = sidewalkY(...pa), yb = sidewalkY(...pb), bottomA = roadGround(r, ...pa) + lift, bottomB = roadGround(r, ...pb) + lift;
+          curbPos.push(pa[0], ya, pa[1], pb[0], yb, pb[1], pb[0], bottomB, pb[1], pa[0], bottomA, pa[1]);
+          for (let v = 0; v < 4; v++) curbColors.push(color.r, color.g, color.b);
+          curbIdx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+        }
+        stats.curbMetres += Math.abs(signedArea(p)) / 0.2;
+      }
+    }
+    // ponta sem continuação: calçada e pista terminam numa face até o chão, e não no ar
+    for (const f of [frames[0], frames.at(-1)]) {
+      if (roads.some((o) => o !== r && !o.hidden && o.pts.some((p) => Math.hypot(p[0] - f.x, p[1] - f.z) < .3))) continue;
+      const o = r.border || r.sidewalkSide === 2 ? hw : hw + width, edge = [-o, -hw, hw, o].map((k) => offsetPoint(f, k));
+      for (let i = 1; i < 4; i++) { const [pa, pb] = [edge[i - 1], edge[i]]; if (inVoid((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2)) continue; const top = i === 2 ? roadGround(r, f.x, f.z) + lift : roadGround(r, f.x, f.z) + lift + .17, k = retainingPos.length / 3; retainingPos.push(pa[0], top, pa[1], pb[0], top, pb[1], pb[0], Math.min(top, terrain.heightAt(...pb) - .05), pb[1], pa[0], Math.min(top, terrain.heightAt(...pa) - .05), pa[1]); retainingIdx.push(k, k + 1, k + 2, k, k + 2, k + 3); }
+    }
     if (r.internal) {
       // Campus streets were all classified as service in OSM, losing their paint.
-      for (let i = 1; i < frames.length; i++) for (const offset of [-0.13, 0.13]) {
-        const a = frames[i - 1], b = frames[i];
+      // via que só continua em outra (mesma rua, em dois trechos): o eixo segue sem falha na emenda
+      const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < .05, along = roads.filter((o) => o !== r && o.internal && !o.hidden && [[r.pts[0], r.pts[1]], [r.pts.at(-1), r.pts.at(-2)]].some(([p, p2]) => [[o.pts[0], o.pts[1]], [o.pts.at(-1), o.pts.at(-2)]].some(([q, q2]) => same(p, q) && (p2[0] - p[0]) * (q2[0] - q[0]) + (p2[1] - p[1]) * (q2[1] - q[1]) < -.7 * Math.hypot(p2[0] - p[0], p2[1] - p[1]) * Math.hypot(q2[0] - q[0], q2[1] - q[1]))));
+      for (const [a, b] of spans) {
         if (crossings.some((at) => Math.abs((a.distance + b.distance) / 2 - at) < 2.1)) continue;
-        // (sem eixo pintado dentro de pátios e largos)
-        for (const p of clipToRoads(stripQuad(a, b, offset - 0.045, offset + 0.045), r, false, true))
-          addPolygon(p, (x, z) => roadGround(r, x, z) + lift + 0.018, yellowPos, yellowIdx);
+        if (junctions.some((q) => Math.hypot((a.x + b.x) / 2 - q[0], (a.z + b.z) / 2 - q[1]) < r.w / 2 + 3.4)) continue;
+        // (sem eixo pintado dentro de pátios e largos; as duas faixas acabam juntas)
+        const pair = [-0.13, 0.13].map((offset) => { const quad = stripQuad(a, b, offset - 0.045, offset + 0.045), pieces = clipToRoads(quad, r, false, true, along); return { pieces, whole: pieces.reduce((s, p) => s + Math.abs(signedArea(p)), 0) > Math.abs(signedArea(quad)) * .97 }; });
+        if (!pair.every((s) => s.whole)) continue;
+        for (const s of pair) for (const p of s.pieces) addPolygon(p, (x, z) => roadGround(r, x, z) + lift + 0.018, yellowPos, yellowIdx);
       }
+    }
+  }
+  const cornerPos = [], cornerUv = [], cornerIdx = [];
+  for (const { apex, centre, R, roads: pair, kerb, back, fill, mouth } of corners) {
+    const level = (x, z) => { let sum = 0, all = 0; for (const r of pair) { let d = Infinity; for (let i = 1; i < r.pts.length; i++) d = Math.min(d, distToSegment(x, z, ...r.pts[i - 1], ...r.pts[i]).d); const w = 1 / Math.max(.05, d - r.w / 2 + .05); sum += (roadGround(r, x, z) + roadLifts.get(r)) * w; all += w; } return sum / all; };
+    const inner = back.map((p) => { const k = Math.max(.02, R - 2.5) / (R - .2); return [centre[0] + (p[0] - centre[0]) * k, centre[1] + (p[1] - centre[1]) * k]; });
+    const asphaltPiece = (polygon) => { const before = cornerPos.length / 3; addPolygon(polygon, (x, z) => level(x, z) - .004, cornerPos, cornerIdx, null, null, true); for (let k = before; k < cornerPos.length / 3; k++) cornerUv.push(cornerPos[k * 3] / (ROAD_TILE_M / 2), cornerPos[k * 3 + 2] / ROAD_TILE_M); };
+    for (const quad of mouth) asphaltPiece(quad);
+    fill.forEach((quad, i) => {
+      const top = (x, z) => level(x, z) + .168, pieces = clipToVoids(quad);
+      for (const p of pieces) { addPolygon(p, top, sidewalkPos, sidewalkIdx, sidewalkUv, null, true); closeCut(p, top); }
+      if (i === fill.length - 1 && !inVoid((quad[1][0] + quad[2][0]) / 2, (quad[1][1] + quad[2][1]) / 2)) { const [pa, pb] = [quad[1], quad[2]], k = retainingPos.length / 3; for (const [p, up] of [[pa, 1], [pb, 1], [pb, 0], [pa, 0]]) retainingPos.push(p[0], up ? level(...p) + .168 : Math.min(level(...p), terrain.heightAt(...p) - .05), p[1]); retainingIdx.push(k, k + 1, k + 2, k, k + 2, k + 3); }
+    });
+    const grey = new THREE.Color(0x4b4b48), pale = new THREE.Color(0xe6e3d9);
+    for (let i = 1; i < kerb.length; i++) {
+      asphaltPiece([apex, kerb[i - 1], kerb[i]]);
+      addPolygon([back[i - 1], back[i], inner[i], inner[i - 1]], (x, z) => level(x, z) + .172, sidewalkPos, sidewalkIdx, sidewalkUv, null, true);
+      const color = Math.floor(i / 2) % 2 ? grey : pale; addPolygon([kerb[i - 1], kerb[i], back[i], back[i - 1]], (x, z) => level(x, z) + .175, curbPos, curbIdx, null, color, true);
+      const k = curbPos.length / 3; for (const [p, h] of [[kerb[i - 1], .175], [kerb[i], .175], [kerb[i], 0], [kerb[i - 1], 0]]) { curbPos.push(p[0], level(...p) + h, p[1]); curbColors.push(color.r, color.g, color.b); }
+      curbIdx.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
   }
   for (const { r, f } of markedCrossings) {
@@ -462,9 +522,10 @@ function buildCampusSidewalks(world, terrain, renderer, roadLifts) {
     const mesh = new THREE.Mesh(geo, mat); mesh.name = name; mesh.receiveShadow = true;
     root.add(mesh);
   };
-  makeMesh('calcadas-lajes-concreto', sidewalkPos, sidewalkIdx, new THREE.MeshStandardMaterial({ map: pavementTexture(renderer), color: 0xe9dfc8, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), sidewalkUv);
-  makeMesh('meios-fios-bicolor', curbPos, curbIdx, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), null, curbColors);
-  makeMesh('contencao-vias-campus', retainingPos, retainingIdx, new THREE.MeshStandardMaterial({ color: 0x98958a, roughness: .97, side: THREE.DoubleSide }));
+  makeMesh('calcadas-lajes-concreto', sidewalkPos, sidewalkIdx, new THREE.MeshStandardMaterial({ ...walkSlabs(), color: 0xe9dfc8, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), sidewalkUv);
+  makeMesh('encontros-asfalto', cornerPos, cornerIdx, asphalt(new THREE.MeshStandardMaterial({ map: roadTexture(renderer, 'service', 0, { plain: true }), roughness: .92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })), cornerUv);
+  makeMesh('meios-fios-bicolor', curbPos, curbIdx, weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })), null, curbColors);
+  makeMesh('contencao-vias-campus', retainingPos, retainingIdx, weathered(new THREE.MeshStandardMaterial({ color: 0x98958a, roughness: .97, side: THREE.DoubleSide })));
   makeMesh('bordas-tijolos-calcada', brickPos, brickIdx, new THREE.MeshStandardMaterial({ map: pavementTexture(renderer), color: 0xb89a82, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3 }), brickUv.map((u) => u * 4));
   makeMesh('piso-alerta-rampas', tactilePos, tactileIdx, new THREE.MeshStandardMaterial({ color: 0xdab74e, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
   makeMesh('faixas-pedestres', whitePos, whiteIdx, new THREE.MeshStandardMaterial({ color: 0xf1eee2, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));

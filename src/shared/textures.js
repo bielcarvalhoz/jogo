@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from './rng.js';
+import { slabs } from './surfaces.js';
 
 // Texturas 100% procedurais (canvas) — nenhum asset externo.
 
@@ -38,15 +39,15 @@ export const ROAD_TILE_M = 12;
 export function roadTexture(renderer, kind, lanes = 2, { plain = false, base = null } = {}) {
   const W = 256, Hh = 512;
   const c = canvas(W, Hh), g = c.getContext('2d');
-  const asphalt = base ?? (kind === 'service' ? '#55575a' : '#4a4c50');
+  const asphalt = base ?? (kind === 'service' ? '#7d7e80' : '#797b7d');
   g.fillStyle = asphalt;
   g.fillRect(0, 0, W, Hh);
-  noise(g, W, Hh, 26, 7 + lanes);
+  noise(g, W, Hh, 9, 7 + lanes);   // (o pedrisco vem do shader, em metros do mundo: surfaces.js)
   if (plain) return toTexture(c, renderer);
   // remendos de asfalto
   const rnd = mulberry32(99 + lanes);
   for (let i = 0; i < 6; i++) {
-    g.fillStyle = `rgba(${30 + rnd() * 30},${30 + rnd() * 30},${34 + rnd() * 30},0.25)`;
+    g.fillStyle = `rgba(${30 + rnd() * 30},${30 + rnd() * 30},${34 + rnd() * 30},0.09)`;
     g.fillRect(rnd() * W, rnd() * Hh, 20 + rnd() * 60, 20 + rnd() * 90);
   }
   const white = '#e8e8e2', yellow = '#e7b416';
@@ -68,6 +69,9 @@ export function roadTexture(renderer, kind, lanes = 2, { plain = false, base = n
   }
   return toTexture(c, renderer);
 }
+
+/** placas de concreto das calçadas internas (1 m), com junta gasta, manchas e relevo */
+export const walkSlabs = () => typeof document === 'undefined' ? {} : slabs('calcada-interna', 4, [184, 179, 167]);
 
 export function pavementTexture(renderer) {
   const S = 256;

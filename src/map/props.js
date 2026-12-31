@@ -226,7 +226,10 @@ export function buildLabels(world, terrain, builders) {
     for (const s of root.children) {
       const d = s.position.distanceTo(camPos);
       s.visible = d < 160;
-      if (s.visible) s.material.opacity = Math.min(1, (160 - d) / 40);
+      // (`fadeNear`: o rótulo some para quem já está diante da coisa e lê o letreiro dela)
+      const near = s.userData.fadeNear ? Math.max(0, Math.min(1, (d - s.userData.fadeNear) / 15)) : 1;
+      if (near <= 0) s.visible = false;
+      if (s.visible) s.material.opacity = Math.min(near, (160 - d) / 40);
     }
   }
   return { root, update, count: items.length };

@@ -20,11 +20,11 @@ test('leaf crowns have open card topology, finite unit normals and bounded insta
     assert.ok(mesh.boundingSphere.radius > 0);
     assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
   }
-  // copa do campus: miolo fechado (visto também de cima) e folhas soltas, com versão leve para longe
+  // copa do campus: miolo fechado (gomo do meio redondo, seis facetados) (visto também de cima) e folhas soltas, com versão leve para longe
   const crown = trees.getObjectByName('copas').geometry.attributes;
-  assert.equal(crown.position.count, 80 * 3 + 32 * 6);
+  assert.equal(crown.position.count, 80 * 3 + 6 * 20 * 3 + 41 * 6);
   const core = Array.from({ length: 80 * 3 }, (_, i) => Math.hypot(crown.position.getX(i), crown.position.getY(i), crown.position.getZ(i)));
-  assert.ok(core.every((r) => r > .65 && r < 1) && crown.uv.getX(0) > 4 && crown.uv.getX(80 * 3) <= 1);
+  assert.ok(core.every((r) => r > .2 && r < 1) && crown.uv.getX(0) > 4 && crown.uv.getX(80 * 3) <= 1);
   assert.equal(trees.getObjectByName('copas').castShadow, false);
   const background = makeTreeMeshes([{ x: 0, z: 0, s: 1, r: 0, v: 0.5 }], { heightAt: () => 0 });
   const backgroundTriangles = background.children.reduce((total, mesh) => total + mesh.geometry.index.count / 3, 0);
@@ -55,6 +55,10 @@ test('GPU grass preserves roads, sidewalks and buildings and fits its quality bu
   const world = { quarter: [ring], areas: [{ kind: 'lawn', rings: [ring] }], roads: [{ pts: [[-100, 0], [100, 0]], w: 7, kind: 'local' }] };
   const masks = { tree: { get: (x, z) => x > 20 && x < 40 && z > 20 && z < 40 } };
   const grass = buildCampusGrass(world, masks, { heightAt: (x) => x * 0.01 }, { quality: 'low' });
+  assert.equal(grass.count, 0, 'nada é plantado antes de saber onde a pessoa está');
+  grass.update({ x: 0, z: 0 });
+  assert.equal(grass.root.children.length <= 1, true, 'um canteiro por quadro');
+  grass.update({ x: 0, z: 0 }, true);
   assert.ok(grass.count > 1000 && grass.count <= 35000);
   let blades = 0;
   for (const mesh of grass.root.children) {
@@ -65,10 +69,14 @@ test('GPU grass preserves roads, sidewalks and buildings and fits its quality bu
       const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
       assert.ok(Math.abs(z) > 6.15 - 1e-5);
       assert.ok(!masks.tree.get(x, z));
-      assert.ok(Math.abs(y - x * 0.01 - 0.04) < 1e-6);
+      assert.ok(Math.abs(y - x * 0.01 - 0.01) < 1e-6);
     }
   }
   assert.equal(blades, grass.count);
+  // andou: os canteiros de trás saem, e a conta continua fechada
+  grass.update({ x: 80, z: 80 }, true);
+  for (const mesh of grass.root.children) assert.ok(mesh.geometry.boundingSphere.center.distanceTo(new THREE.Vector3(80, 0, 80)) < 80);
+  assert.equal(grass.root.children.reduce((sum, mesh) => sum + mesh.geometry.instanceCount, 0), grass.count);
 });
 
 test('water shoreline distance respects islands and time freezes for reduced motion', () => {

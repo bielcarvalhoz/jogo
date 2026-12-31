@@ -281,7 +281,7 @@ point({ kind: 'landmark', type: 'portaria-goiabinha', gate: 7, name: 'Portaria G
   catracas: 1.3, guarita: [-5.1, -2.2], rampa: [3, 8.2, 2.35, 3.65], queda: .38, patamar: 9.4, muro: [-14, 14, 22], interno: [0, 11], rua: [-22, 56], source: SRC_FIELD }, [-23.5498934, -46.7739968]);
 // Locomotiva 801 ao lado do CTI: frente (limpa-trilhos) para ESE, trilho de exposição de 26 m.
 point({ kind: 'landmark', type: 'locomotiva', name: 'Locomotiva 801', source: SRC_FIELD, heading: 113 }, [-23.546803, -46.768288]);
-// Portaria Bussocaba: UMA cobertura comprida (duas lajes em linha, 35 x 12 m) paralela à rua, junto à
+// Portaria Bussocaba: UMA cobertura comprida (duas lajes, 35 x 12 m) paralela à rua, junto à
 // Agência. Centro, rumo do eixo (57°, para o lado da Agência) e tamanho medidos em vista de topo do
 // Google Earth; as pistas de entrada e de saída passam por baixo, perpendiculares a ela.
 // Sob a cobertura, da ponta sudoeste: recepção, pedestres, pista de entrada (uma faixa), ilha da
@@ -291,28 +291,64 @@ point({ kind: 'landmark', type: 'locomotiva', name: 'Locomotiva 801', source: SR
 // campus. Medido em vistas de topo do Google Earth a 30 m (grade do jogo sobreposta). Num ponto,
 // v = null quer dizer "no meio-fio da rua" e v = 'interna' "na calçada da rua interna"; um 3º
 // valor é a altura do piso acima do chão (rampa/guia rebaixada).
-point({ kind: 'landmark', type: 'portaria', gate: 10, name: 'Portaria Bussocaba', heading: 57, length: 35, depth: 12, entrada: 'way/837879887', saida: 'way/837879888', larguraSaida: 8,
-  recepcao: [1.6, 5.6], pistas: [[9.4, 13.4], [18.1, 31.9]], pedestres: [{ s: 6.65, w: 2.1, simples: true }, { s: 34, w: 3.4 }], guarita: [13.9, 17.7, 2, 11.1], muro: [[37.5, 0]],
+point({ kind: 'landmark', type: 'portaria', gate: 10, name: 'Portaria Bussocaba', heading: 57, length: 35, depth: 12, entrada: 'way/837879887', saida: 'way/837879888', larguraSaida: 6,
+  // ---- frente medida cruzando fotos de rua de dois pontos (jul/2021 e fev/2024), alturas acima do piso da portaria:
+  // duas lajes retas de altura constante, a da direita mais alta e a da esquerda passando por baixo dela. O cinza que
+  // aparece sob a testeira nas fotos é o forro, visto de baixo, e não a frente. Os pórticos sobem soltos das lajes.
+  // [s0, s1, v0, v1, base, topo]
+  lajesRetas: [[-.3, 17, -6, 6, 5.95, 7.25], [13.2, 35, -5.2, 5.6, 4.4, 5.75]],
+  porticos: [2, 16.6, 32.2], porticoAlto: [8.6, .56, 1.3, 1.05], vermelho: '#c96b75', vermelhoArte: '#c2384f', testeiraReta: [-.28, 16.3, 5.96, 7.24],
+  recepcaoAltura: 3.95, recepcaoVidros: [[3, 5.1, .3, 2.45], [.7, 2.5, 1.2, 2.45], [-3.4, -1.2, .3, 2.45, 'v']], guaritaFrente: [-2.2, 4.0],
+  // portões brancos de correr, recolhidos ao longo das pistas [s, v, comprimento, sentido, eixo]
+  portoes: [[13.78, -5.4, 3.6, 1, 'v'], [17.95, -5.4, 3.4, 1, 'v'], [32.05, -5.4, 3.6, 1, 'v'], [8.55, -5.4, 3.2, 1, 'v']], portaoAltura: 2.7,
+  // a rua tem 14,6 m (três faixas), e a do OSM, 10,2: a diferença fica do lado do córrego
+  ruaReal: [14.6, 2.2], ruaDesvio: 2.8, pisoRua: 'concrete',
+  setas: [[11.6, -13.8, [.15, 1], 3, .9], [8.6, -11.6, [.5, 1], 2.6, .8], [21.4, -12.6, [-.5, 1], 3.2, 1], [26.5, -15.5, [-.4, 1], 3.4, 1]], textoPista: [[9.5, -9.4, 'MOTO', .9, 1.5]],
+  // ---- em volta da portaria (src/campus/chegada.js): passeio com motos e quiosque, frente da Agência e, do
+  // outro lado da rua, o gramado do ribeirão. Em [s, v]; `arvoresRibeirao` em [ao longo da rua, afastamento do eixo, copa, tronco, tom]
+  muroBranco: 34, recuoMuro: [[-.3, -4.4], [-11.5, -3.6], [-21, -3.3], [-27, -1.5], [-29, -16], [-.3, -20]], motos: [[-2.6, -5.9], [-3.9, -5.8], [-5.2, -5.7], [-6.8, -5.7], [-8, -5.6], [-9.3, -5.6]], placaMotos: [-4.8, -8.6], paineis: [[16.6, -12.6]], quiosque: { s: -14.6, livre: 2.5, L: 7.6, D: 2.6 },
+  frenteAgencia: [[36.4, 0], [37.3, 0], [38.7, -20.8], [61, -19.4], [62.4, -60], [36.4, -48]], largoAgencia: [[37.4, -20], [61.5, -19], [62, -52.5], [52.4, -45.3], [43, -38.2], [37.4, -34]],
+  correntes: [[[36.9, -7.5], [36.9, -20], [36.9, -31.5]], [[39.5, -36], [46, -41], [58, -50]]], agencia: { origem: [-193.74, -137.67], rumo: 60.5, piso: 6.8 },
+  torres: [[-321, -124, 38], [-284, -157, 38]], mata: [[-206, -96], [-184, -112], [-150, -118], [-118, -96], [-118, -50], [-186, -68]],
+  arvoresRibeirao: [[-2, -12.4, 3.6, .9, .2, 1.25], [4, -13.2, 4, .7, .5, 1.3, 1], [9, -12.6, 3.2, .4, .3, 1.35], [13.5, -13.6, 3.7, .5, .5, 1.25, 1], [-9, -14, 2.8, 2.6, .9], [-17, -12.8, 3.4, 2.4, .7], [-24, -14, 4, 2.6, .4], [-33, -13, 4.4, 2.8, .5], [-44, -13.5, 4, 2.8, .2], [-56, -13, 4.4, 3, .6],
+    [27, -11.5, 1.3, 1.7, .9], [33, -13, 1.2, 1.9, .8], [38, -11, 1.4, 1.8, .85], [45, -12.6, 2.9, 4, .9], [54, -12, 1.5, 2, .8], [62, -13, 3.2, 3.6, .7], [74, -12, 3.6, 3.4, .5], [86, -13, 4, 3.4, .3], [99, -12, 4, 3.4, .6], [113, -13, 4.2, 3.4, .4],
+    [2, -28, 3.6, 2.8, .5], [15, -29, 4, 2.8, .4], [30, -29, 3.4, 2.8, .7], [46, -30, 3.8, 3, .3], [62, -30, 4, 3, .5], [80, -30, 4, 3, .6], [-14, -30, 3.8, 3, .4], [-30, -29, 4, 3, .6],
+    [-6, -47, 4.6, 3.4, .3], [8, -48, 4.8, 3.6, .5], [22, -47, 4.6, 3.4, .4], [38, -48, 4.8, 3.4, .6], [54, -47, 4.6, 3.4, .5]],
+  eucaliptos: [[-168, -118, 4.2, 13, .2, 1.1], [-160, -110, 4.4, 14, .4, 1.1], [-163, -101, 4, 13.5, .7, 1.15], [-152, -115, 4.2, 14.5, .1, 1.1], [-150, -104, 4.4, 13, .5, 1.1], [-155, -94, 4.2, 14, .3, 1.15], [-146, -95, 4, 14.5, .8, 1.1], [-142, -110, 4.4, 14, .25, 1.1], [-147, -86, 4.2, 13.5, .45, 1.1], [-138, -100, 4.4, 14.5, .6, 1.1], [-170, -108, 3.8, 11, .35, 1.1], [-158, -85, 4.2, 12.5, .15, 1.1], [-135, -88, 4.4, 14, .5, 1.1], [-150, -124, 4.4, 14, .3, 1.1], [-140, -120, 4.4, 14, .55, 1.1], [-176, -94, 3.6, 9.5, .6, 1.1]],
+  // rua interna em frente ao gramado: [de, para] em metros locais, para os nós do OSM caírem no eixo medido na vista de topo
+  nosInternos: [[[-236.8, -68], [-235.4, -64.4]], [[-227.1, -72.8], [-228.2, -69.4]], [[-220.6, -76.1], [-220.8, -72.6]], [[-210, -77.9], [-210.6, -74]], [[-201.9, -78.4], [-203, -73.6]], [[-197, -75.4], [-196.4, -72.2]]], miolo: [[-188, -69], [-176, -65.6]],
+  // ---- esquina de dentro (src/campus/esquina.js), medida na vista de topo do Google Earth
+  // (`arvores`: x, z, copa, tronco, tom, achatamento, 1 = árvore alta de pernadas em pé)
+  esquina: { praca: [[-200.4, -70.7], [-197.1, -69.9], [-195.4, -69.2], [-193.4, -68.4], [-191.3, -67.6], [-188.8, -66.7], [-187.1, -66.2], [-186.6, -59.4], [-193.7, -58.6], [-197.6, -60.6], [-200, -66]], canteiro: [[-193.6, -66.9], [-190.9, -67.4], [-188.2, -66.6], [-187.2, -64], [-188.4, -61.8], [-191.2, -61.6], [-193.4, -63.4]],
+    totem: [-191.7, -64.9, -203, -78], painel: [-212.4, -64.8, -209, -82], postes: [[-183, -66.2], [-236.8, -60.2]], portao: [-190, -57.8],
+    limpa: [[-236, -66], [-222, -72.5], [-184, -72], [-172, -66], [-172, -48], [-184, -40], [-206, -40], [-236, -52]],
+    arvores: [[-222.6, -64.6, 2.4, 2.6, .7, .9], [-228.4, -62.4, 3.2, 3, .35, .9], [-203.8, -65.6, 2.9, 3.6, .8, .85], [-184.8, -62.4, 3.3, 4.6, .25, 1.05], [-176.6, -58.6, 5, 9.2, .6, .72, 1], [-166.4, -56.6, 5.2, 9.8, .3, .72, 1], [-197.8, -50, 4, 3.8, .2, .9], [-185.3, -42.6, 3.8, 3.8, .45, .9], [-191.3, -33.9, 3.4, 3.6, .7, .9], [-186.2, -80.4, 5.6, 9, .4, .7, 1], [-178, -74.6, 5.2, 9.6, .75, .75, 1], [-169.6, -71.6, 5.4, 10.4, .2, .7, 1], [-161, -69, 5.2, 9.8, .5, .75, 1], [-152, -66.4, 5.4, 10.6, .3, .7, 1], [-143, -64, 5.2, 10, .6, .75, 1],
+      [-243.6, -69.6, 5.2, 9.2, .4, .72, 1], [-250.4, -63.6, 5.4, 9.8, .15, .72, 1], [-257.2, -57.4, 5.2, 9.4, .55, .75, 1], [-240.6, -57, 5, 9, .3, .72, 1], [-247.4, -50.8, 5.2, 9.6, .6, .72, 1]],
+    mata: [[-196, -83], [-187, -76.5], [-126, -57.5], [-106, -47.5], [-101, -60], [-118, -80], [-122, -112], [-176, -114], [-184, -98]] },
+  arvoresMuro: [[-11, .4, 4.6, 2.2, .25, 1.05], [-16.5, .6, 5, 2.4, .35, 1.1], [-22, 1.6, 5.2, 2.2, .2, 1.05], [-27.5, 2.8, 4.8, 2.6, .4, 1], [-33, 4.6, 5, 2.4, .3, 1.05], [-39, 6.6, 5, 2.4, .22, 1], [-45.5, 8.8, 4.8, 2.6, .45, 1], [-52, 11, 5, 2.4, .3, 1]],
+  cones: [[[13.9, -14.6], [15.2, -9.6]], [[17.2, -13.4], [18.2, -9.4]], [[20, -15.6], [16.4, -15.6]]], passoCones: 2.3,
+  recepcao: [.3, 5.5], pistas: [[9.4, 13.4], [18.1, 31.9]], pedestres: [{ s: 6.65, w: 2.1, simples: true }, { s: 34, w: 3.4 }], guarita: [13.9, 17.7, 2, 11.1], muro: [[37.5, 0]],
   // eixos das duas pistas, da rua para dentro (entre os nós de ligação do OSM)
   eixoEntrada: [[6.6, -16.2], [9.3, -12], [11.2, -8.3], [11.4, -6], [11.4, 9], [10.4, 13], [8, 15.9]],
-  eixoSaida: [[30.5, -34], [30.6, -28], [29.1, -17], [25, -9], [25, 7], [23.2, 13], [22.4, 19]],
+  eixoSaida: [[32.4, -35], [32.4, -29], [30.4, -19], [25.6, -9], [25, 7], [23.2, 13], [22.4, 19]],
   // ---- lado da rua: canteiro em meia-lua na frente da recepção e a calçada em leque em volta dele,
   // que vai do passeio da rua até a passagem de pedestres (guia do lado da pista de entrada)
   canteiro: [3.2, -6.2, 2.9],
   leque: { dentro: [[6.25, -6.2], [5.84, -7.73], [4.73, -8.84], [3.2, -9.25], [1.68, -8.84], [.56, -7.73, .3], [-1.2, -8.5, .04]],
-    fora: [[7.7, -6.2], [7.7, -8.4], [6.3, -10.4], [3.6, null, .25], [1, null, .25], [-1.5, null, .2], [-3.5, null, .04]], guia: 4 },   // guia: nº de pontos de fora do lado da pista
+    fora: [[7.7, -6.2], [7.7, -8.4], [5.7, -10.7], [1.4, null, .25], [.2, null, .25], [-1.5, null, .2], [-3.5, null, .04]], guia: 4 },   // guia: nº de pontos de fora do lado da pista
   // nariz em crescente da ilha da guarita, apontando para a boca de entrada
   nariz: { baixo: [[13.5, -8.6], [12.6, -11.2]], alto: [[16.8, -9.2], [14.6, -11.8]], ponta: [11.4, -13.5] },
   // ilha da árvore entre as duas bocas: nariz redondo [s, v, raio] e o contorno até o meio-fio
-  ilha: [21.4, -18.7, 3.2], ilhaContorno: [[19.5, null], [18.2, -18.87], [18.55, -17.25], [19.66, -16.02], [21.23, -15.5], [22.85, -15.85], [24.08, -16.96], [26.1, null]],
+  ilha: [18.4, -20.4, 2.6], ilhaContorno: [[15.4, null], [15.35, -19.2], [16.3, -17.7], [18.2, -17], [21.2, -17.7], [24.2, -19.9], [27, -23.2], [29.2, null]],
+  arvoresIlha: [[16.9, -20], [23.8, -25.6]],
   // calçada rente à Agência, da rua até a passagem de pedestres nordeste (guia do lado das pistas de saída)
   calcadaRua: { esquerda: [[32.2, -6], [33, -12], [34, -20], [35, -28], [35.35, -31.8, .26], [35.6, null, .12]], direita: [[37.3, -6], [37.3, -12], [37.3, -20], [37.3, -28], [37.3, -32, .3], [37.3, null, .04]] },
   // faixas de pedestres nas duas bocas (trechos de s ao longo do meio-fio) e linhas de tachões
-  faixasBoca: [[3.9, 19.3], [26.3, 35.3]],
-  tachoes: [[[6.1, -12.3], [8.4, -10.6], [9.3, -8.6], [9.4, -6]], [[13.7, -15.8], [18.3, -12.4], [19, -11.2], [20.95, -5.9]], [[24.5, -5.8], [24.3, -12.7]], [[28.1, -5.5], [29.7, -14.9]]],
+  faixasBoca: [[2.2, 14.7], [30, 35.3]],
+  tachoes: [[[6.1, -12.3], [8.4, -10.6], [9.3, -8.6], [9.4, -6]], [[13.7, -15.8], [18.3, -12.4], [19, -11.2], [20.95, -5.9]], [[24.5, -5.8], [24.3, -12.7]], [[28.6, -5.5], [30.2, -14.9]]],
   // abrigo com banco na ilha da árvore, onde se espera o táxi [s no meio-fio, comprimento], e a vaga dos
   // táxis rente a ela [s0, s1] (informados pelo usuário; posição exata estimada)
-  abrigoTaxi: [22.8, 3.2], vagaTaxi: [19.9, 25.7],
+  abrigoTaxi: [20.6, 3.4], vagaTaxi: [16.4, 22.6],
   // ---- lado de dentro: pátio de asfalto de s = 0 a 32,2;
   // calçada dos fundos da recepção, com a guia em curva marcada pelo usuário na vista de topo (da calçada
   // da rua interna até a passagem de pedestres; 'guia' = no meio-fio da rua interna); calçada com degraus rente à Agência, da passagem
@@ -432,7 +468,7 @@ plato('estacionamento-balanca', 'Estacionamento do Balança', 734, [
 // (inclui o trecho da rua interna ao longo do pátio, com a calçada do outro lado, e a calçada rente à
 // Agência: ali o SRTM subia 1,4 m por causa das copas e a rua ficava num aterro acima do pátio)
 plato('portaria-bussocaba', 'Portaria Bussocaba', 731, [[-23.5466684, -46.7723916], [-23.5464629, -46.7720464], [-23.546591, -46.7719557], [-23.5465863, -46.7719298], [-23.5469027, -46.7717056],
-  [-23.5469266, -46.7717997], [-23.5468941, -46.7719162], [-23.5468687, -46.7719634], [-23.5468706, -46.7720205], [-23.5468771, -46.7721035], [-23.5469283, -46.7722074]], { band: 6, buildings: ['b34'] });   // a Agência fica no mesmo terraço
+  [-23.5469457, -46.7717895], [-23.5469439, -46.7718562], [-23.5469169, -46.7719071], [-23.5468918, -46.7719581], [-23.5468936, -46.7720208], [-23.5468771, -46.7721035], [-23.5469283, -46.7722074]], { band: 6, buildings: ['b34'] });   // a Agência fica no mesmo terraço
 // Portaria Wenceslau Brás: a cobertura, a boca e o pátio até a via interna do estacionamento num
 // nível só. Aqui não há leitura de altitude do Google Earth: a cota vem do próprio relevo corrigido
 // (737,1 m no eixo da pista, sob a cobertura) — o platô só APLAINA o que o SRTM deixa em rampa de

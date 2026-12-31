@@ -62,7 +62,8 @@ export function gradeCampusTerrain(world, terrain, campus) {
   // Set the engineering datum before foundations alter the hillside. Recomputing
   // the street from a raised foundation feeds the building's embankment back into
   // its approach road, producing an artificial cliff at the entrance.
-  terrain.gradeCorridors(internalRoads, { profileOnly: true, pinned: plateaus.length ? plateauLevel : null });
+  // (bifurcação da chegada: as duas ruas ficam no mesmo nível até se afastarem)
+  terrain.gradeCorridors(internalRoads, { profileOnly: true, pinned: plateaus.length ? plateauLevel : null, together: (x, z) => x > -300 && x < -250 && z < 0 });
   const frontageLevels = new Map();
   for (const apron of campus.platformAprons || []) {
     if (!apron.sample) continue;

@@ -10,7 +10,7 @@ import { standVolumes } from '../shared/stands.js';
 const LANE = 1.22, ROW_DEPTH = .8, WALK = .41, SIDEWALK = 2.5;
 const C_CONCRETE = '#cfc6b2', C_SALMON = '#d9a47e', C_RED = '#b5553d', C_GREEN = '#4f9a6c', C_WHITE = '#f1efe8', C_STEEL = '#8d959b';
 const C_DARK = '#33383d', C_WOOD = '#6b4a33', C_ROOF = '#96492f', C_STONE = '#9b9a94', C_BRONZE = '#5a4a39', C_STAND = '#efeee9', C_STAND2 = '#e0dfd8', C_AISLE = '#8b9096';
-const C_FENCE = '#2f5f4b', C_NET = '#22262a', C_HEDGE = '#3f7d3a', C_TAN = '#c9a56b', C_BRICK = '#8f4f3a', C_BLUE = '#2f6fb5';
+const C_FENCE = '#2f5f4b', C_NET = '#22262a', C_HEDGE = '#3f7d3a', C_TAN = '#c9a56b', C_BRICK = '#8f4f3a', C_BLUE = '#2f6fb5', C_TRACK = '#7f5452';
 
 const isPair = (v) => Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && typeof v[1] === 'number';
 /** converte recursivamente todo par [lat, lon] do levantamento em [x, z] locais */
@@ -48,7 +48,7 @@ export function prepareLeisure(C, world, proj, layout) {
   const pitchEnd = (G.campo[3][0] - T.cx) * T.ux + (G.campo[3][1] - T.cz) * T.uz + .9, arc = T.inner.slice(0, 31);
   G.patio = [T.at(pitchEnd, -(T.rIn - .3)), ...arc, T.at(pitchEnd, T.rIn - .3)];
   area('deck', [G.patio], C_CONCRETE);
-  area('track', [T.outer, T.inner], '#b4533a');
+  area('track', [T.outer, T.inner], C_TRACK);
   world.areas.push({ id: 'cdd/campo', tags: {}, kind: 'pitch', rings: [G.campo] });
   area('court', [G.tenis.piso], C_RED);
   for (const q of G.tenis.quadras) area('tennis', [q], C_GREEN);
@@ -111,6 +111,19 @@ function standPlan(C, world, terrain) {
   return { level, rows, rise, top: level + rows * rise, segments, depth: rows * ROW_DEPTH };
 }
 
+/** baixa o relevo que ficou acima do leito das vias internas (só corta; quem fica em aterro ganha arrimo em roads.js) */
+export function clearStreets(world, terrain) {
+  const samples = [];
+  for (const r of world.roads) {
+    if (!r.internal || r.bridge || r.hidden || r.kind === 'foot') continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], L = Math.hypot(bx - ax, bz - az) || 1, n = Math.max(1, Math.ceil(L / 1.2)), reach = r.w / 2 + SIDEWALK;
+      for (let k = 0; k <= n; k++) { const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n, y = terrain.roadHeightAt(r, x, z); for (let o = -reach; o <= reach; o += reach / 3) samples.push([x - (bz - az) / L * o, z + (bx - ax) / L * o, y + .17]); }
+    }
+  }
+  return terrain.gradeProfile(samples, { radius: 0, band: 0, minClearance: 0 });
+}
+
 /** Relevo: terraço e deck planos, encosta da arquibancada. Roda depois da terraplenagem geral. */
 export function gradeLeisure(world, terrain, C) {
   const G = C.leisure, T = C.track;
@@ -142,6 +155,8 @@ export function gradeLeisure(world, terrain, C) {
   report.slope = terrain.gradeProfile(slope, { radius: 1.6, band: 3, clearance: 0, minClearance: -9, protect: (x, z) => bed(x, z) || T.radiusAt(x, z) < T.rOut + cell || pointInPolygon(x, z, [ring]) || inStand(x, z) });
   // (a arquibancada por último: garante que nenhum triângulo do talude fique acima das fileiras)
   report.stand = terrain.gradeProfile(samples, { radius: 1.2, band: 5, clearance: .35, minClearance: .05, protect: (x, z) => bed(x, z) || T.radiusAt(x, z) < T.rOut + cell || pointInPolygon(x, z, [G.terraco.anel]) });
+  // os taludes acima mexem em nós vizinhos da rua de trás: nenhum triângulo do relevo pode furar pista e calçada
+  report.streets = clearStreets(world, terrain);
   report.standRise = S.rise;
   return report;
 }
@@ -198,7 +213,7 @@ export function buildLeisure(C, { renderer, terrain }) {
 
   // ---- pista: piso e linhas das raias em geometria (nítidas de perto, ao contrário da textura do chão)
   { const n = T.outer.length, P = (ring, i, y) => flat(ring[i % n], y);
-    for (let i = 0; i < n; i++) kit.quad('#b4533a', P(T.inner, i, y0 + .02), P(T.inner, i + 1, y0 + .02), P(T.outer, i + 1, y0 + .02), P(T.outer, i, y0 + .02), [0, 1, 0]);
+    for (let i = 0; i < n; i++) kit.quad(C_TRACK, P(T.inner, i, y0 + .02), P(T.inner, i + 1, y0 + .02), P(T.outer, i + 1, y0 + .02), P(T.outer, i, y0 + .02), [0, 1, 0]);
     const sc = T.oval;
     for (let k = 0; k < T.lanes.length; k++) { const r = T.rIn + k * LANE, a = sc(r - .05, 72), b = sc(r + .05, 72); for (let i = 0; i < a.length; i++) { const j = (i + 1) % a.length; kit.quad(C_WHITE, flat(a[i], y0 + .032), flat(a[j], y0 + .032), flat(b[j], y0 + .032), flat(b[i], y0 + .032), [0, 1, 0]); } }
     // linha de chegada na reta do lado da arquibancada
